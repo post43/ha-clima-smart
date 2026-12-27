@@ -22,7 +22,7 @@ def load(name,path):
     spec.loader.exec_module(obj)
     return obj
 cs=load("clima_smart","custom_components/clima_smart/__init__.py")
-vm=load("vmc.split","patch_3.7.0/split.py")
+vm=load("vmc.split","tests/fixtures/vmc_380_split.py")
 async def main():
     calls=[]
     async def send(*args,**kwargs):

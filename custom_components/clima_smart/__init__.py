@@ -7,6 +7,14 @@ from .engine import owner, numeric, plan, shed
 DOMAIN="clima_smart"
 MODES=["Automatica","Comfort","Eco","Presenza","Programmata","Manuale","Boost"]
 
+async def async_setup(hass, config):
+    from pathlib import Path
+    from homeassistant.components.http import StaticPathConfig
+    await hass.http.async_register_static_paths([
+        StaticPathConfig("/clima_smart/static", str(Path(__file__).parent / "static"), False)
+    ])
+    return True
+
 class Zone:
     def __init__(self,hass,entry):
         self.hass=hass
@@ -111,7 +119,9 @@ class Zone:
         else:
             advice.pop(eid,None)
         if row["owner"]!="Clima Smart":
-            return self.info["vmc"]["ac_status"] or row["owner"] if row["owner"]=="VMC Smart" else "Attesa VMC"
+            if row["owner"]=="VMC Smart":
+                return self.info["vmc"]["ac_status"] or row["owner"]
+            return "Attesa VMC"
         if any(e.state.value!="loaded" and (e.options or e.data).get("group")==row["group"]
                for e in self.hass.config_entries.async_entries(DOMAIN) if row["group"]):
             return "Gruppo incompleto"
