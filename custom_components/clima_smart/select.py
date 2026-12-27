@@ -1,0 +1,25 @@
+from homeassistant.helpers.restore_state import RestoreEntity
+from homeassistant.components.select import SelectEntity
+from homeassistant.util import dt
+from .base import Base
+from . import MODES,refresh
+
+class Profile(Base,SelectEntity,RestoreEntity):
+    async def async_added_to_hass(self):
+        await super().async_added_to_hass()
+        old=await self.async_get_last_state()
+        if old and old.state in MODES and old.state!="Boost":
+            self.z.mode=old.state
+    _attr_options=MODES
+    @property
+    def current_option(self):
+        return self.z.mode
+
+    async def async_select_option(self,option):
+        self.z.mode=option
+        self.z.until=dt.now().timestamp()+1800
+        self.z.override=None
+        await refresh(self.hass)
+
+async def async_setup_entry(hass,entry,async_add_entities):
+    async_add_entities([Profile(entry.runtime_data,"mode","Profilo locale","tune")])

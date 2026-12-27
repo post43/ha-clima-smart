@@ -1,0 +1,204 @@
+import asyncio
+from datetime import timedelta
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.util import dt
+from .engine import owner, numeric, plan, shed
+
+DOMAIN="clima_smart"
+MODES=["Automatica","Comfort","Eco","Presenza","Programmata","Manuale","Boost"]
+
+class Zone:
+    def __init__(self,hass,entry):
+        self.hass=hass
+        self.entry=entry
+        self.d=dict(entry.options or entry.data)
+        self.mode="Automatica"
+        self.override=None
+        self.until=0
+        self.info={}
+        self.status="Sincronizzazione"
+        self.listeners=[]
+        self.last=dt.now().timestamp()
+        self.required=self.d["vmc"]
+        self.previous=None
+        self.last_season=None
+
+    def links(self):
+        return [e for e in self.hass.config_entries.async_entries("vmc_smart")
+                if e.options.get("split")==self.d["split"]]
+
+    def hub(self):
+        links=self.links()
+        if len(links)==1 and links[0].state.value=="loaded":
+            h=getattr(links[0],"runtime_data",None)
+            if h and not h.closed and hasattr(h,"split") and h.sources==links[0].data:
+                return h
+
+    def authority(self):
+        h=self.hub()
+        return owner(self.required,len(self.links()),h.p if h else None,self.d["split"])
+
+    def read(self,now):
+        d=self.d
+        eid=d["split"]
+        if self.links() and not self.required:
+            self.required=True
+            key="options" if self.entry.options else "data"
+            self.hass.config_entries.async_update_entry(self.entry,**{key:{**d,"vmc":True}})
+        h=self.hub()
+        v=h.values if h else {}
+        p=h.p if h else {}
+        control=self.authority()
+        if self.mode=="Boost" and now.timestamp()>=self.until:
+            self.mode="Automatica"
+        def state(k,default=None):
+            if not d.get(k):
+                return default
+            s=self.hass.states.get(d[k])
+            return s.state if s else None
+        s=self.hass.states.get(eid)
+        a=s.attributes if s else {}
+        current=state("split")
+        if self.previous and self.previous!=current:
+            self.last=now.timestamp()
+        self.previous=current
+        season=("cool" if v["season_now"]=="Estate" else "heat") if v.get("season_now") else (
+            "cool" if 5<=now.month<=9 else "heat")
+        if self.last_season!=season or control!="Clima Smart":
+            self.override=None
+        self.last_season=season
+        temp=numeric(state("temperature",v.get("t0")))
+        if temp is None and not d.get("temperature"):
+            temp=numeric(a.get("current_temperature"))
+        goal=self.override or d["winter" if season=="heat" else "summer"]
+        if self.mode=="Eco" and self.override is None:
+            goal=max(16,min(30,goal+(-2 if season=="heat" else 2)))
+        if control=="VMC Smart":
+            goal=p["ac_"+season]
+        power=numeric(state("meter"))
+        if power is not None:
+            unit=self.hass.states.get(d["meter"]).attributes.get("unit_of_measurement")
+            power=power*1000 if unit=="kW" else power if unit=="W" else None
+        energy=numeric(state("energy"))
+        info=dict(room=d["name"],split=eid,owner=control,current=current,temperature=temp,
+                  humidity=numeric(state("humidity",v.get("h0",a.get("current_humidity")))),
+                  goal=goal,season=season,profile=self.mode,group=d["group"],priority=d["priority"],
+                  power=power,kwh=energy,cost=round(energy*d["tariff"],2) if energy is not None else None,
+                  vmc={k:v.get(k) for k in ("t0","t1","h0","h1","changes","status","ac_goal","ac_status","ac_period","q0","q1")})
+        self.info=info
+        return {**d,**info,"state":s,"auto":d["enabled"] and self.mode!="Manuale" and control=="Clima Smart",
+                "window_state":state("window","off"),
+                "occupied":state("presence",None if self.mode=="Presenza" else "on") if self.mode in ("Presenza","Automatica") else "on",
+                "period":state("schedule",None if self.mode=="Programmata" else "on") if self.mode in ("Programmata","Automatica") else "on"}
+
+    async def drive(self,row,rows,cut,stamp,shared):
+        eid=row["split"]
+        s=row["state"]
+        mode=row["current"]
+        season=row["season"]
+        peers=[r for r in rows if row["group"] and r["group"]==row["group"] and r!=row]
+        blocked=any(r["current"] not in ("off",season) or
+                    (r["owner"]=="VMC Smart" and r["season"]!=season) for r in peers)
+        power=row["power"]
+        limits=[r["limit"] for r in rows if r.get("meter")==row.get("meter") and r["limit"]]
+        reduce=eid in cut or bool(row["limit"] and mode=="off" and power is not None
+                                  and power+row["watts"]>min(limits))
+        self.info.update(blocked=blocked,reduce=reduce)
+        advice=self.hass.data.setdefault("clima_smart_advice",{})
+        if row["enabled"] and row["owner"]=="VMC Smart":
+            advice[eid]=dict(expires=stamp+45,blocked=blocked,reduce=reduce,power=power,season=season,
+                             fault=mode in (None,"unavailable","unknown"))
+        else:
+            advice.pop(eid,None)
+        if row["owner"]!="Clima Smart":
+            return self.info["vmc"]["ac_status"] or row["owner"] if row["owner"]=="VMC Smart" else "Attesa VMC"
+        if any(e.state.value!="loaded" and (e.options or e.data).get("group")==row["group"]
+               for e in self.hass.config_entries.async_entries(DOMAIN) if row["group"]):
+            return "Gruppo incompleto"
+        if not row["auto"]:
+            return "Monitor" if not row["enabled"] else "Manuale"
+        if not s or mode in ("unknown","unavailable"):
+            return "Split non disponibile"
+        action,reason=plan(self.mode,mode,row["temperature"],row["goal"],season,row["window_state"],
+                           row["occupied"],row["period"],blocked,None if row["limit"] and power is None else reduce)
+        if not action or action==mode=="off":
+            return reason
+        attrs=s.attributes
+        if action not in attrs.get("hvac_modes",[]):
+            return "Modalità non supportata"
+        if action==mode and numeric(attrs.get("temperature"))==row["goal"]:
+            return "In regolazione"
+        if (action!=mode and stamp-self.last<60*row["delay"]) or stamp-shared["last"]<30:
+            return "Intervallo fra comandi"
+        if action!="off" and not attrs.get("min_temp",16)<=row["goal"]<=attrs.get("max_temp",30):
+            return "Obiettivo fuori intervallo"
+        h=self.hub()
+        async with (h.lock if h else asyncio.Lock()):
+            if (self.authority()!="Clima Smart" or self.hub() is not h or
+                self.hass.states.get(eid) is not s or self not in shared["zones"]):
+                return "Ricalcolo"
+            if h and stamp-h.p.get("ac_last",0)<300:
+                return "Attesa ultimo comando VMC"
+            if any(self.hass.states.get(r["split"]) is not r["state"] for r in peers):
+                return "Ricalcolo gruppo"
+            args={"entity_id":eid}
+            if action!=mode:
+                service="set_hvac_mode"
+                args["hvac_mode"]=action
+            else:
+                service="set_temperature"
+                args["temperature"]=row["goal"]
+            if action==mode and getattr(self,"sent_goal",None)==row["goal"] and stamp-getattr(self,"last_target",0)<300:
+                return "Attesa conferma obiettivo"
+            if action==mode:
+                self.last_target=stamp
+                self.sent_goal=row["goal"]
+            else:
+                self.last_target=0
+            self.last=shared["last"]=stamp
+            await asyncio.wait_for(self.hass.services.async_call("climate",service,args,blocking=True),15)
+        return reason
+
+async def refresh(hass,*args):
+    shared=hass.data[DOMAIN]
+    if shared["lock"].locked():
+        return
+    async with shared["lock"]:
+        now=dt.now()
+        zones=sorted(shared["zones"],key=lambda z:z.d["priority"])
+        rows=[z.read(now) for z in zones]
+        cut=shed(rows)
+        for z,r in zip(zones,rows):
+            try:
+                z.status=await z.drive(r,rows,cut,now.timestamp(),shared)
+            except Exception as exc:
+                z.status="Errore "+type(exc).__name__
+            for write in list(z.listeners):
+                write()
+
+async def reload_zone(hass,entry):
+    await hass.config_entries.async_reload(entry.entry_id)
+
+async def async_setup_entry(hass,entry):
+    shared=hass.data.setdefault(DOMAIN,dict(lock=asyncio.Lock(),zones=[],last=0))
+    zone=entry.runtime_data=Zone(hass,entry)
+    if not shared["zones"]:
+        async def tick(now):
+            await refresh(hass)
+        shared["cancel"]=async_track_time_interval(hass,tick,timedelta(seconds=15))
+    shared["zones"].append(zone)
+    await hass.config_entries.async_forward_entry_setups(entry,["sensor","select","number"])
+    entry.async_on_unload(entry.add_update_listener(reload_zone))
+    await refresh(hass)
+    return True
+
+async def async_unload_entry(hass,entry):
+    shared=hass.data[DOMAIN]
+    if await hass.config_entries.async_unload_platforms(entry,["sensor","select","number"]):
+        z=entry.runtime_data
+        shared["zones"].remove(z)
+        hass.data.get("clima_smart_advice",{}).pop(z.d["split"],None)
+        if not shared["zones"]:
+            shared["cancel"]()
+        return True
+    return False

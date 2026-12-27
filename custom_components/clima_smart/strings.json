@@ -1,0 +1,66 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Clima Smart · Ambiente",
+        "data": {
+          "name": "Ambiente",
+          "split": "Split",
+          "temperature": "Temperatura ambiente (°C)",
+          "humidity": "Umidità (%)",
+          "window": "Finestra aperta",
+          "presence": "Presenza",
+          "schedule": "Programma settimanale",
+          "meter": "Potenza sede (W o kW)",
+          "energy": "Energia cumulativa (kWh)",
+          "group": "Unità esterna condivisa (nome comune)",
+          "priority": "Priorità (1 massima)",
+          "winter": "Inverno °C",
+          "summer": "Estate °C",
+          "delay": "Intervallo minimo (min)",
+          "watts": "Potenza prevista split (W)",
+          "limit": "Limite sede (W, 0 disattivato)",
+          "tariff": "Euro per kWh",
+          "vmc": "Richiedi VMC Smart anche se assente",
+          "enabled": "Consenti automazione Clima Smart"
+        }
+      }
+    },
+    "error": {
+      "duplicate": "Controlla nome e split già associati.",
+      "power": "Indica misuratore e potenza prevista."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Clima Smart · Ambiente",
+        "data": {
+          "name": "Ambiente",
+          "split": "Split",
+          "temperature": "Temperatura ambiente (°C)",
+          "humidity": "Umidità (%)",
+          "window": "Finestra aperta",
+          "presence": "Presenza",
+          "schedule": "Programma settimanale",
+          "meter": "Potenza sede (W o kW)",
+          "energy": "Energia cumulativa (kWh)",
+          "group": "Unità esterna condivisa (nome comune)",
+          "priority": "Priorità (1 massima)",
+          "winter": "Inverno °C",
+          "summer": "Estate °C",
+          "delay": "Intervallo minimo (min)",
+          "watts": "Potenza prevista split (W)",
+          "limit": "Limite sede (W, 0 disattivato)",
+          "tariff": "Euro per kWh",
+          "vmc": "Richiedi VMC Smart anche se assente",
+          "enabled": "Consenti automazione Clima Smart"
+        }
+      }
+    },
+    "error": {
+      "duplicate": "Controlla nome e split già associati.",
+      "power": "Indica misuratore e potenza prevista."
+    }
+  }
+}

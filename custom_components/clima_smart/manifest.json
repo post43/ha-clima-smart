@@ -1,0 +1,15 @@
+{
+  "domain": "clima_smart",
+  "name": "Clima Smart",
+  "version": "0.1.0",
+  "config_flow": true,
+  "codeowners": [
+    "@post43"
+  ],
+  "documentation": "https://github.com/post43/ha-clima-smart",
+  "iot_class": "calculated",
+  "after_dependencies": [
+    "vmc_smart"
+  ],
+  "issue_tracker": "https://github.com/post43/ha-clima-smart/issues"
+}
