@@ -74,9 +74,9 @@ async def multi():
         rows=[z.read(now) for z in zones]
         for z,r in zip(zones,rows):
             await z.drive(r,rows,set(),now.timestamp()+i*31,shared)
-        assert len(sent)==i+1
+        assert len(sent)==6
     assert len(set(sent))==6
-    print("OK • sei spegnimenti scaglionati, due dual e due mono")
+    print("OK • sei spegnimenti espliciti, due dual e due mono")
 
 if __name__=="__main__":
     asyncio.run(main())

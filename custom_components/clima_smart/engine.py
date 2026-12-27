@@ -21,6 +21,8 @@ def owner(required, count, p, eid):
 def plan(mode, current, temp, goal, season, window, present, scheduled, blocked, power):
     if mode=="Spento":
         return "off","Spegnimento richiesto" if current!="off" else "Spento"
+    if mode in ("Caldo","Freddo") and current in ("dry","fan_only"):
+        return "off","Cambio stagione"
     if mode=="Manuale" or current not in ("heat","cool","off","auto"):
         return None,"Manuale o modalità protetta"
     if window=="on" or scheduled=="off" or present=="off":

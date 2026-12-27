@@ -1,4 +1,5 @@
 import asyncio
+from math import ceil
 from datetime import timedelta
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt
@@ -32,6 +33,8 @@ class Zone:
         self.last=dt.now().timestamp()
         self.required=self.d["vmc"]
         self.previous=None
+        self.stop_sent=None
+        self.revision=0
         self.last_season=None
         self.model=Thermal()
         self.activity=Activity()
@@ -81,6 +84,8 @@ class Zone:
         if self.previous and self.previous!=current:
             self.last=now.timestamp()
         self.previous=current
+        if current=="off":
+            self.stop_sent=None
         season=("cool" if v["season_now"]=="Estate" else "heat") if v.get("season_now") else (
             "cool" if 5<=now.month<=9 else "heat")
         if control=="Clima Smart" and self.mode in ("Caldo","Freddo"):
@@ -154,7 +159,7 @@ class Zone:
                   power=power,kwh=energy,cost=round(energy*d["tariff"],2) if energy is not None else None,
                   vmc={k:v.get(k) for k in ("t0","t1","h0","h1","changes","status","ac_goal","ac_status","ac_period","q0","q1")})
         self.info=info
-        return {**d,**info,"state":s,"auto":d["enabled"] and self.mode!="Manuale" and control=="Clima Smart",
+        return {**d,**info,"revision":self.revision,"state":s,"auto":d["enabled"] and self.mode!="Manuale" and control=="Clima Smart",
                 "window_state":window,"occupied":occupied,"period":period}
 
     def drift(self,outdoor,temp):
@@ -165,6 +170,8 @@ class Zone:
         return None
 
     async def drive(self,row,rows,cut,stamp,shared):
+        if row["revision"]!=self.revision:
+            return "Nuova richiesta in coda"
         eid=row["split"]
         s=row["state"]
         mode=row["current"]
@@ -200,6 +207,8 @@ class Zone:
             return "Auto protetta"
         action,reason=plan(self.mode,mode,row["temperature"],row["goal"],season,row["window_state"],
                            row["occupied"],row["period"],blocked,None if row["limit"] and power is None else reduce)
+        if action=="off" and reason=="Cambio stagione" and season not in s.attributes.get("hvac_modes",[]):
+            return "Modalità richiesta non supportata"
         if not action or action==mode=="off":
             return reason
         attrs=s.attributes
@@ -207,8 +216,23 @@ class Zone:
             return "Modalità non supportata"
         if action==mode and numeric(attrs.get("temperature"))==row["goal"]:
             return "In regolazione"
-        if (action!=mode and stamp-self.last<60*row["delay"]) or stamp-shared["last"]<30:
-            return "Intervallo fra comandi"
+        explicit_stop=action=="off" and self.mode=="Spento"
+        change_stop=action=="off" and reason=="Cambio stagione" and self.mode in ("Caldo","Freddo")
+        def waiting(seconds,why):
+            seconds=max(1,ceil(seconds))
+            self.info.update(wait_seconds=seconds,requested_action=action)
+            return f"{why} · {seconds//60}:{seconds%60:02d}"
+        if action=="off" and self.stop_sent is not None:
+            elapsed=stamp-self.stop_sent
+            if elapsed<30:
+                return waiting(30-elapsed,"Attesa conferma spegnimento")
+            if elapsed<60*row["delay"]:
+                return "Spegnimento non confermato · riprova"
+        if not (explicit_stop or change_stop):
+            delay=max(self.last+60*row["delay"]-stamp if action!=mode else 0,
+                      shared["last"]+30-stamp)
+            if delay>0:
+                return waiting(delay,"Attesa "+{"heat":"caldo","cool":"freddo","off":"arresto"}.get(action,action))
         if action!="off":
             if attrs.get("temperature_unit","°C")!="°C":
                 return "Richiesti gradi Celsius"
@@ -223,11 +247,11 @@ class Zone:
             return "Obiettivo fuori intervallo"
         h=self.hub()
         async with (h.lock if h else asyncio.Lock()):
-            if (self.authority()!="Clima Smart" or self.hub() is not h or
+            if (row["revision"]!=self.revision or self.authority()!="Clima Smart" or self.hub() is not h or
                 self.hass.states.get(eid) is not s or self not in shared["zones"]):
                 return "Ricalcolo"
-            if h and stamp-h.p.get("ac_last",0)<300:
-                return "Attesa ultimo comando VMC"
+            if h and not explicit_stop and stamp-h.p.get("ac_last",0)<300:
+                return waiting(300-stamp+h.p.get("ac_last",0),"Attesa ultimo comando VMC")
             if action!="off" and any(self.hass.states.get(r["split"]) is not r["state"] for r in peers):
                 return "Ricalcolo gruppo"
             args={"entity_id":eid}
@@ -244,13 +268,28 @@ class Zone:
                 self.sent_goal=row["goal"]
             else:
                 self.last_target=0
+            if action=="off":
+                self.stop_sent=stamp
+            else:
+                self.stop_sent=None
             self.last=shared["last"]=stamp
-            await asyncio.wait_for(self.hass.services.async_call("climate",service,args,blocking=True),15)
+            try:
+                await asyncio.wait_for(self.hass.services.async_call("climate",service,args,blocking=True),15)
+            except Exception:
+                self.stop_sent=None
+                raise
+            if action=="off":
+                updated=self.hass.states.get(eid)
+                if updated and updated.state=="off":
+                    return "Spento" if explicit_stop else reason
+                return "Attesa conferma spegnimento"
         return reason
 
-async def refresh(hass,*args):
+async def refresh(hass,*args,requested=None):
     shared=hass.data[DOMAIN]
     if shared["lock"].locked():
+        if requested is not None:
+            shared.setdefault("pending",set()).add(requested)
         return
     async with shared["lock"]:
         now=dt.now()
@@ -277,7 +316,8 @@ async def refresh(hass,*args):
             except Exception:
                 z.info.update(activity="unknown",activity_source="unknown",activity_reason="Stima non disponibile")
         cut=shed(rows)
-        for z,r in zip(good,rows):
+        ordered=sorted(zip(good,rows),key=lambda pair:pair[0] is not requested)
+        for z,r in ordered:
             try:
                 if r.get("group") in failed_groups and z.mode!="Spento":
                     z.status="Gruppo incompleto"
@@ -288,6 +328,10 @@ async def refresh(hass,*args):
                 z.status="Errore "+type(exc).__name__
             for write in list(z.listeners):
                 write()
+
+    pending=shared.pop("pending",set())
+    if pending:
+        hass.async_create_task(refresh(hass,requested=next(iter(pending))))
 
 async def reload_zone(hass,entry):
     await hass.config_entries.async_reload(entry.entry_id)

@@ -19,11 +19,14 @@ class Profile(Base,SelectEntity,RestoreEntity):
         if self.z.authority()!="Clima Smart" or not self.z.d["enabled"]:
             from homeassistant.exceptions import HomeAssistantError
             raise HomeAssistantError("Zona in monitoraggio o riservata alla VMC")
+        self.z.revision+=1
+        if option=="Spento" and self.z.stop_sent is not None and dt.now().timestamp()-self.z.stop_sent>=30:
+            self.z.stop_sent=None
         self.z.mode=option
         self.z.until=dt.now().timestamp()+1800
         self.z.override=None
         self.async_write_ha_state()
-        await refresh(self.hass)
+        await refresh(self.hass,requested=self.z)
 
 async def async_setup_entry(hass,entry,async_add_entities):
     async_add_entities([Profile(entry.runtime_data,"mode","Profilo locale","tune")])

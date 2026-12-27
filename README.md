@@ -1,4 +1,4 @@
-# Clima Smart 0.6.0 · beta
+# Clima Smart 0.6.1 · beta
 Gestione multizona per Home Assistant con priorità opzionale a [VMC Smart 3.9.0](https://github.com/post43/ha-vmc-smart). Comandi locali disabilitati al primo avvio. Test eseguiti su dispositivi simulati.
 
 [Apri in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=post43&repository=ha-clima-smart&category=integration)
@@ -60,7 +60,10 @@ Per due dual e due mono, se confermati, configura sei zone. Assegna D1 alle prim
 Usa lo stesso sensore della potenza totale in W o kW e lo stesso limite su ogni zona. Indica la potenza stimata per singolo split senza duplicare quella dell'intero dual. Sotto carico si sospendono prima gli ambienti locali con numero di priorità più alto. La VMC può rinviare nuovi avvii, la ventilazione resta indipendente. I consigli scadono dopo 45 secondi. Il limite è software e non garantisce il rispetto della potenza istantanea. Il costo è il totale cumulativo del sensore kWh per la tariffa impostata.
 ## Profili locali
 Automatica applica programma e presenza se associati. Programmata richiede un aiutante schedule. Presenza richiede un sensore binario. Comfort ignora entrambi, Eco modifica di 2 °C il target e Boost applica Comfort per 30 minuti poi torna ad Automatica. Finestra aperta richiede arresto nei profili automatici. Manuale sospende i comandi locali. La VMC mantiene sempre la precedenza. Usa sensori in °C, umidità in percentuale e contatti on per apertura o presenza. La stagione deriva dalla VMC, altrimenti maggio–settembre è estate. Isteresi ±0,5 °C. Il target locale temporaneo decade al cambio profilo, stagione, riavvio o ritorno alla VMC.
-Intervallo fra comandi locali della sede 30 secondi. L'intervallo di zona si applica ai cambi modalità anche dopo l'avvio di Home Assistant. Il setpoint viene inviato dopo la conferma della modalità. Per una prova scegli una sola zona e verifica il comportamento del dispositivo prima di abilitare le altre.
+Intervallo fra comandi automatici locali della sede 30 secondi, salvo gli arresti espliciti descritti sotto. L'intervallo di zona si applica ai cambi modalità anche dopo l'avvio di Home Assistant. Il setpoint viene inviato dopo la conferma della modalità. Per una prova scegli una sola zona e verifica il comportamento del dispositivo prima di abilitare le altre.
 ## Verifiche e limiti
 Esegui python3 test_clima.py e python3 test_handoff.py dalla cartella estratta. Sono simulazioni, non un test su Home Assistant Core. La comunicazione usa il runtime interno VMC 3.9.0. Questa beta non include planimetria, storico aggregato, deumidificazione coordinata. Per il free cooling restano operative le funzioni native VMC.
 
+
+## 0.6.1 · Arresto e cambio profilo
+Il profilo Spento invia subito la richiesta di spegnimento alle zone locali abilitate, anche durante l’intervallo fra comandi. Lo stesso vale per l’arresto intermedio necessario passando da caldo a freddo o viceversa. Rimangono le protezioni di riavvio, i blocchi di gruppo e la priorità VMC. Se la macchina non conferma entro 30 secondi puoi riprovare. Il tempo residuo indicato è aggiornato ad ogni ciclo di regolazione. Caldo e Freddo sono profili termostatici, quindi non impongono l’accensione quando l’obiettivo è già soddisfatto. Esegui python3 test_stop.py per verificare la sequenza simulata.
