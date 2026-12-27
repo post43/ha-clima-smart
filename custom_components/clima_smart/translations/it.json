@@ -28,13 +28,16 @@
           "preferences": "Suggerisci temperature dalle modifiche abituali",
           "weather": "Meteo locale per dispersione e previsioni orarie",
           "compressor": "Compressore in marcia (sensore binario dedicato)",
-          "manage_auto": "Regola anche gli split in Auto con la modalità stagionale"
+          "manage_auto": "Regola anche gli split in Auto con la modalità stagionale",
+          "split_meter": "Potenza del singolo split (W o kW, facoltativa)",
+          "activity_watts": "Soglia di attività dello split in W (0 disabilita)"
         }
       }
     },
     "error": {
       "duplicate": "Controlla nome e split già associati.",
-      "power": "Indica misuratore e potenza prevista."
+      "power": "Indica misuratore e potenza prevista.",
+      "dedicated": "Seleziona un misuratore dedicato a questo solo split o azzera la soglia."
     }
   },
   "options": {
@@ -66,13 +69,16 @@
           "preferences": "Suggerisci temperature dalle modifiche abituali",
           "weather": "Meteo locale per dispersione e previsioni orarie",
           "compressor": "Compressore in marcia (sensore binario dedicato)",
-          "manage_auto": "Regola anche gli split in Auto con la modalità stagionale"
+          "manage_auto": "Regola anche gli split in Auto con la modalità stagionale",
+          "split_meter": "Potenza del singolo split (W o kW, facoltativa)",
+          "activity_watts": "Soglia di attività dello split in W (0 disabilita)"
         }
       }
     },
     "error": {
       "duplicate": "Controlla nome e split già associati.",
-      "power": "Indica misuratore e potenza prevista."
+      "power": "Indica misuratore e potenza prevista.",
+      "dedicated": "Seleziona un misuratore dedicato a questo solo split o azzera la soglia."
     }
   }
 }

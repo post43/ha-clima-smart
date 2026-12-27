@@ -5,9 +5,9 @@ from homeassistant.core import callback
 
 DOMAIN = "clima_smart"
 FIELDS = dict(split="climate", temperature="sensor", humidity="sensor", window="binary_sensor",
-              presence="binary_sensor", schedule="schedule", meter="sensor", energy="sensor", weather="weather", compressor="binary_sensor")
+              presence="binary_sensor", schedule="schedule", meter="sensor", energy="sensor", weather="weather", compressor="binary_sensor", split_meter="sensor")
 DEFAULTS = dict(group="", priority=3, winter=21, summer=26, delay=5, watts=0, limit=0,
-                tariff=0.0, lead_max=0, away_delay=0, preferences=False, manage_auto=True, vmc=False, enabled=False)
+                tariff=0.0, activity_watts=0, lead_max=0, away_delay=0, preferences=False, manage_auto=True, vmc=False, enabled=False)
 
 def form(data):
     schema = {vol.Required("name", default=data.get("name","")): str}
@@ -29,6 +29,12 @@ def prepare(hass,d,own=None):
     if not d["name"].strip() or any(e.entry_id!=own and (e.options or e.data)["split"]==d["split"]
         for e in hass.config_entries.async_entries(DOMAIN)):
         return "duplicate"
+    if d.get("split_meter") and (d.get("meter")==d["split_meter"] or any(
+        e.entry_id!=own and d["split_meter"] in ((e.options or e.data).get("split_meter"),(e.options or e.data).get("meter"))
+        for e in hass.config_entries.async_entries(DOMAIN))):
+        return "dedicated"
+    if d["activity_watts"] and not d.get("split_meter"):
+        return "dedicated"
     if d["limit"] and (not d.get("meter") or not d["watts"]):
         return "power"
     if any(e.options.get("split")==d["split"] for e in hass.config_entries.async_entries("vmc_smart")):

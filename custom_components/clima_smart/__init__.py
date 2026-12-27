@@ -3,6 +3,7 @@ from datetime import timedelta
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt
 from .learning import Thermal
+from .activity import Activity
 from .forecast import weather
 from .engine import owner, numeric, plan, shed
 
@@ -33,6 +34,7 @@ class Zone:
         self.previous=None
         self.last_season=None
         self.model=Thermal()
+        self.activity=Activity()
         self.store=None
 
     def persist(self):
@@ -130,9 +132,17 @@ class Zone:
         if power is not None:
             unit=self.hass.states.get(d["meter"]).attributes.get("unit_of_measurement")
             power=power*1000 if unit=="kW" else power if unit=="W" else None
+        split_power=numeric(state("split_meter"))
+        if split_power is not None:
+            unit=self.hass.states.get(d["split_meter"]).attributes.get("unit_of_measurement")
+            split_power=split_power*1000 if unit=="kW" else split_power if unit=="W" else None
+        target=numeric(a.get("temperature"))
+        if target is None and current!="heat_cool" and (active or control=="VMC Smart"):
+            target=numeric(v.get("ac_goal")) if control=="VMC Smart" else goal
         energy=numeric(state("energy"))
         info=dict(enabled=d["enabled"],room=d["name"],split=eid,owner=control,current=current,temperature=temp,
                   humidity=numeric(state("humidity",v.get("h0",a.get("current_humidity")))),
+                  split_power=split_power,split_target=target,
                   outdoor=outdoor,forecast=predicted,forecast_eta=predicted_eta,drift_samples=len(model.data.get("drift",[])),
                   drift_per_hour=self.drift(outdoor,temp),compressor=compressor,
                   capabilities={key:a.get(key) for key in ("hvac_modes","fan_modes","swing_modes","target_temp_step","min_temp","max_temp","supported_features")},
@@ -257,6 +267,15 @@ async def refresh(hass,*args):
                 for write in list(z.listeners):
                     write()
         failed_groups={z.d["group"] for z in zones if z not in good and z.d.get("group")}
+        for z,r in zip(good,rows):
+            if r.get("split_meter") and any(
+                other.get("meter")==r["split_meter"] or
+                (other is not r and other.get("split_meter")==r["split_meter"]) for other in rows):
+                r["split_power"]=z.info["split_power"]=None
+            try:
+                z.info.update(z.activity.evaluate(now.timestamp(),r,rows,z.model))
+            except Exception:
+                z.info.update(activity="unknown",activity_source="unknown",activity_reason="Stima non disponibile")
         cut=shed(rows)
         for z,r in zip(good,rows):
             try:

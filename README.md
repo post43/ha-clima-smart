@@ -1,7 +1,15 @@
-# Clima Smart 0.5.0 · beta
+# Clima Smart 0.6.0 · beta
 Gestione multizona per Home Assistant con priorità opzionale a [VMC Smart 3.9.0](https://github.com/post43/ha-vmc-smart). Comandi locali disabilitati al primo avvio. Test eseguiti su dispositivi simulati.
 
 [Apri in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=post43&repository=ha-clima-smart&category=integration)
+
+## Stima di attività · 0.6.0
+
+Usa Clima Smart Card 1.3.0. Il sensore Stato clima espone activity, activity_source, activity_reason, split_target e trend_c_per_hour. La stima serve solo alla visualizzazione. Le regole di controllo e la priorità VMC restano invariate.
+
+Il segnale hvac_action ha precedenza quando disponibile. Altrimenti la stima usa il setpoint dello split, la temperatura ambiente, la modalità, l’eventuale unità abbinata e il livello impostato della ventola. In mancanza di setpoint singolo può usare l’obiettivo gestito, salvo modalità a doppia soglia. Dopo almeno quattro minuti di campioni regolari considera la tendenza degli ultimi dieci minuti, corretta con la deriva e le velocità apprese quando disponibili. Entro 0,3 °C segnala l’obiettivo raggiunto. Una temperatura stabile vicina al setpoint può indicare mantenimento. La stima può sbagliare, in particolare in Auto o in presenza di altre fonti di calore.
+
+In Configura, facoltativamente seleziona Potenza del singolo split e una soglia in watt superiore al consumo di sola ventilazione. Con zero il valore è solo informativo. Non usare il misuratore della sede o dell’intero dual. Le letture associate a più split o usate come misura generale vengono scartate. Il compressore resta indicato come n.d. se manca il suo sensore dedicato.
 
 ## Novità 0.5.0
 
