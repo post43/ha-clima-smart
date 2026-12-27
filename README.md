@@ -1,7 +1,11 @@
-# Clima Smart 0.6.1 · beta
+# Clima Smart 0.6.2 · beta
 Gestione multizona per Home Assistant con priorità opzionale a [VMC Smart 3.9.0](https://github.com/post43/ha-vmc-smart). Comandi locali disabilitati al primo avvio. Test eseguiti su dispositivi simulati.
 
 [Apri in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=post43&repository=ha-clima-smart&category=integration)
+
+## Comandi diretti · 0.6.2
+
+In una zona locale abilitata, la scelta esplicita di Caldo o Freddo invia la modalità allo split senza il ritardo ordinario e il profilo termostatico continua a regolare. Auto split, Ventilazione e Deumidifica sono comandi nativi che lasciano il profilo Manuale. Automatica ripristina la regolazione di Clima Smart. Per una temperatura compatibile a split acceso il comando parte subito. Con split spento rimane un obiettivo locale per la prossima richiesta. Il profilo Spento va prima abbandonato. Un avvio dopo un arresto appena osservato rispetta la protezione di zona. In caso di blocco del dual, finestra, potenza o tutela VMC non vengono forzati comandi. L'ambulatorio sotto VMC continua a usare le sue regole e i suoi tempi. Test con python3 test_direct.py.
 
 ## Stima di attività · 0.6.0
 

@@ -26,11 +26,11 @@ class Target(Base,NumberEntity):
             from homeassistant.util import dt
             if not z.d["enabled"] or z.info.get("away_eco"):
                 raise HomeAssistantError("Regolazione sospesa durante monitoraggio o assenza Eco")
-            z.override=round(value)
+            await z.direct(target=round(value))
             if z.d.get("preferences") and z.mode not in ("Manuale","Spento","Eco"):
                 z.model.choice(dt.now(),z.info["season"],z.override)
                 z.persist()
-        await refresh(self.hass)
+        await refresh(self.hass,requested=z)
 
 async def async_setup_entry(hass,entry,async_add_entities):
     async_add_entities([Target(entry.runtime_data,"goal","Obiettivo clima","thermometer")])

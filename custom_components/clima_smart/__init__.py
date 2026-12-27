@@ -9,7 +9,8 @@ from .forecast import weather
 from .engine import owner, numeric, plan, shed
 
 DOMAIN="clima_smart"
-MODES=["Automatica","Comfort","Eco","Presenza","Programmata","Manuale","Boost","Caldo","Freddo","Spento"]
+DIRECT={"Caldo":"heat","Freddo":"cool","Auto split":"auto","Ventilazione":"fan_only","Deumidifica":"dry"}
+MODES=["Automatica","Comfort","Eco","Presenza","Programmata","Manuale","Boost","Caldo","Freddo","Spento","Auto split","Ventilazione","Deumidifica"]
 
 async def async_setup(hass, config):
     from pathlib import Path
@@ -33,6 +34,7 @@ class Zone:
         self.last=dt.now().timestamp()
         self.required=self.d["vmc"]
         self.previous=None
+        self.off_since=None
         self.stop_sent=None
         self.revision=0
         self.last_season=None
@@ -83,6 +85,7 @@ class Zone:
         current=state("split")
         if self.previous and self.previous!=current:
             self.last=now.timestamp()
+            self.off_since=self.last if current=="off" else None
         self.previous=current
         if current=="off":
             self.stop_sent=None
@@ -90,6 +93,8 @@ class Zone:
             "cool" if 5<=now.month<=9 else "heat")
         if control=="Clima Smart" and self.mode in ("Caldo","Freddo"):
             season="heat" if self.mode=="Caldo" else "cool"
+        if self.mode=="Manuale" and current in ("heat","cool") and control=="Clima Smart":
+            season=current
         if self.last_season!=season or control!="Clima Smart":
             self.override=None
         self.last_season=season
@@ -97,6 +102,8 @@ class Zone:
         if temp is None and not d.get("temperature"):
             temp=numeric(a.get("current_temperature"))
         goal=self.override or d["winter" if season=="heat" else "summer"]
+        if self.mode=="Manuale" and self.override is None and numeric(a.get("temperature")) is not None:
+            goal=numeric(a.get("temperature"))
         if self.mode=="Eco" and self.override is None:
             goal=max(16,min(30,goal+(-2 if season=="heat" else 2)))
         if control=="VMC Smart":
@@ -168,6 +175,96 @@ class Zone:
         if len(samples)>=3 and outdoor is not None and temp is not None:
             return round(median(samples)*(outdoor-temp),2)
         return None
+
+    async def direct(self,option=None,target=None):
+        """Forward a deliberate user action, excluding automatic scheduler delays."""
+        from homeassistant.exceptions import HomeAssistantError
+        shared=self.hass.data[DOMAIN]
+        async with shared["lock"]:
+            now=dt.now()
+            stamp=now.timestamp()
+            if self not in shared["zones"] or not self.d["enabled"] or self.authority()!="Clima Smart":
+                raise HomeAssistantError("Zona non disponibile o sotto controllo VMC")
+            row=self.read(now)
+            state=row["state"]
+            current=row["current"]
+            if not state or current in ("unknown","unavailable"):
+                raise HomeAssistantError("Split non disponibile")
+            eid=row["split"]
+            attrs=state.attributes
+            mode=DIRECT[option] if option else current
+            if option and mode not in attrs.get("hvac_modes",[]):
+                raise HomeAssistantError("Modalità non supportata")
+            if target is not None and current in ("dry","fan_only","heat_cool"):
+                raise HomeAssistantError("La modalità corrente non consente il setpoint singolo")
+            if target is not None and (self.mode=="Spento" or row["away_eco"]):
+                raise HomeAssistantError("Seleziona un profilo attivo prima di cambiare temperatura")
+            if target is not None and current=="off":
+                self.override=target
+                self.revision+=1
+                return
+            if row["window_state"]!="off":
+                raise HomeAssistantError("Finestra aperta o stato non disponibile")
+            if option and current=="off" and self.off_since is not None:
+                seconds=ceil(self.off_since+60*row["delay"]-stamp)
+                if seconds>0:
+                    raise HomeAssistantError(f"Protezione riavvio · riprova fra {seconds} s")
+            if self.stop_sent is not None and current!="off" and stamp-self.stop_sent<30:
+                raise HomeAssistantError("Spegnimento in corso")
+            group=row["group"]
+            if group:
+                if any(e.state.value!="loaded" and (e.options or e.data).get("group")==group
+                       for e in self.hass.config_entries.async_entries(DOMAIN)):
+                    raise HomeAssistantError("Gruppo incompleto")
+                for peer in shared["zones"]:
+                    if peer is self or peer.d.get("group")!=group:
+                        continue
+                    other=peer.read(now)
+                    if (other["current"]!="off" and not (mode in ("heat","cool") and other["current"]==mode)
+                        or other["owner"]=="Attesa VMC"
+                        or other["owner"]=="VMC Smart" and other["season"]!=mode):
+                        raise HomeAssistantError(f"Conflitto {group} con {peer.d['name']}")
+            if row["limit"]:
+                extra=row["watts"] if current in ("off","auto") else 0
+                limits=[z.d["limit"] for z in shared["zones"] if z.d.get("meter")==row.get("meter") and z.d["limit"]]
+                if row["power"] is None or row["power"]+extra>min(limits):
+                    raise HomeAssistantError("Limite potenza o misuratore assente")
+            if target is not None:
+                step=numeric(attrs.get("target_temp_step")) or 1
+                lo=numeric(attrs.get("min_temp")) or 16
+                hi=numeric(attrs.get("max_temp")) or 30
+                if (attrs.get("temperature_unit","°C")!="°C" or not lo<=target<=hi
+                    or not int(attrs.get("supported_features",1))&1
+                    or abs((target-lo)/step-round((target-lo)/step))>1e-5):
+                    raise HomeAssistantError("Temperatura non supportata")
+            hub=self.hub()
+            async with (hub.lock if hub else asyncio.Lock()):
+                if (self.hub() is not hub or self.authority()!="Clima Smart" or self.hass.states.get(eid) is not state
+                    or self not in shared["zones"]):
+                    raise HomeAssistantError("Stato cambiato, riprova")
+                self.revision+=1
+                rev=self.revision
+                args={"entity_id":eid}
+                if option:
+                    service="set_hvac_mode"
+                    args["hvac_mode"]=mode
+                else:
+                    service="set_temperature"
+                    args["temperature"]=target
+                await asyncio.wait_for(self.hass.services.async_call("climate",service,args,blocking=True),15)
+                shared["last"]=stamp
+                if self.revision!=rev:
+                    return
+                if option:
+                    self.last=stamp
+                    self.mode=option if option in ("Caldo","Freddo") else "Manuale"
+                    self.override=None
+                    self.last_target=0
+                    self.stop_sent=None
+                else:
+                    self.override=target
+                    self.last_target=stamp
+                    self.sent_goal=target
 
     async def drive(self,row,rows,cut,stamp,shared):
         if row["revision"]!=self.revision:

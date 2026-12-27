@@ -2,7 +2,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.components.select import SelectEntity
 from homeassistant.util import dt
 from .base import Base
-from . import MODES,refresh
+from . import DIRECT,MODES,refresh
 
 class Profile(Base,SelectEntity,RestoreEntity):
     async def async_added_to_hass(self):
@@ -19,6 +19,11 @@ class Profile(Base,SelectEntity,RestoreEntity):
         if self.z.authority()!="Clima Smart" or not self.z.d["enabled"]:
             from homeassistant.exceptions import HomeAssistantError
             raise HomeAssistantError("Zona in monitoraggio o riservata alla VMC")
+        if option in DIRECT:
+            await self.z.direct(option=option)
+            self.async_write_ha_state()
+            await refresh(self.hass,requested=self.z)
+            return
         self.z.revision+=1
         if option=="Spento" and self.z.stop_sent is not None and dt.now().timestamp()-self.z.stop_sent>=30:
             self.z.stop_sent=None
