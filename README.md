@@ -21,10 +21,10 @@ Esegui `python3 test_learning.py` per simulare l'apprendimento e la gestione del
 1. Esegui un backup. Se usi VMC Smart aggiorna alla 3.8.0 prima di abilitare l’automazione condivisa. Mantieni la configurazione esistente.
 2. In HACS → ⋮ → Repository personalizzati aggiungi `https://github.com/post43/ha-clima-smart` come **Integrazione**. Scarica Clima Smart e riavvia Home Assistant. Per l'installazione manuale copia solo `custom_components/clima_smart` nella cartella `/config/custom_components/`.
 3. In Impostazioni → Dispositivi e servizi → Aggiungi integrazione seleziona Clima Smart. Ripeti per ogni split. Usa Configura per cambiare le associazioni. Seleziona lo stesso identificativo della VMC e attiva **Richiedi VMC** per l'ambulatorio.
-4. Nelle risorse delle plance aggiungi `/clima_smart/static/clima-smart.js?v=0.4.0` come modulo JavaScript. Se hai la vecchia risorsa /local/clima-smart.js sostituiscila. Ricarica il browser e inserisci una scheda Manuale.
+4. Installa [Clima Smart Card](https://github.com/post43/clima-smart-card) separatamente da HACS come Dashboard. Segui le istruzioni nel repository della card per sostituire la risorsa integrata senza duplicati. Il vecchio YAML rimane supportato.
 
 ```yaml
-type: custom:clima-smart
+type: custom:clima-smart-card
 ```
 
 La scheda mostra tutte le zone senza elencare manualmente gli ID. Con la versione precedente modifica l’URL della risorsa esistente e ricarica la pagina. Evita di registrare due versioni.
