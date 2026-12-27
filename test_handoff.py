@@ -53,4 +53,30 @@ async def main():
     await check()
     assert len(calls)==1
     print("OK • VMC → Clima → VMC → indisponibile")
+async def multi():
+    sent=[]
+    async def send(domain,service,args,**kwargs):
+        sent.append(args["entity_id"])
+        states[args["entity_id"]].state=args["hvac_mode"]
+    states={}
+    hass=NS(data={},states=states,services=NS(async_call=send),config_entries=NS(async_entries=lambda d:[]))
+    zones=[]
+    for i in range(6):
+        eid=f"climate.s{i}"
+        states[eid]=NS(state="heat",attributes={"current_temperature":19,"hvac_modes":["heat","cool","off"]})
+        z=cs.Zone(hass,NS(options={},data=dict(split=eid,name=eid,vmc=False,group=f"D{i//2}" if i<4 else "",priority=i+1,enabled=True,limit=0,winter=21,summer=26,delay=5)))
+        z.mode="Spento"
+        z.last=0
+        zones.append(z)
+    shared=dict(zones=zones,last=0)
+    now=datetime.datetime.now()
+    for i in range(6):
+        rows=[z.read(now) for z in zones]
+        for z,r in zip(zones,rows):
+            await z.drive(r,rows,set(),now.timestamp()+i*31,shared)
+        assert len(sent)==i+1
+    assert len(set(sent))==6
+    print("OK • sei spegnimenti scaglionati, due dual e due mono")
+
 asyncio.run(main())
+asyncio.run(multi())

@@ -1,4 +1,4 @@
-# Clima Smart 0.2.0 · beta
+# Clima Smart 0.3.0 · beta
 Gestione multizona per Home Assistant con priorità opzionale a [VMC Smart 3.8.0](https://github.com/post43/ha-vmc-smart). Comandi locali disabilitati al primo avvio. Test eseguiti su dispositivi simulati.
 
 [Apri in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=post43&repository=ha-clima-smart&category=integration)
@@ -7,13 +7,20 @@ Gestione multizona per Home Assistant con priorità opzionale a [VMC Smart 3.8.0
 1. Esegui un backup. Se usi VMC Smart aggiorna alla 3.8.0 prima di abilitare l’automazione condivisa. Mantieni la configurazione esistente.
 2. In HACS → ⋮ → Repository personalizzati aggiungi `https://github.com/post43/ha-clima-smart` come **Integrazione**. Scarica Clima Smart e riavvia Home Assistant. Per l'installazione manuale copia solo `custom_components/clima_smart` nella cartella `/config/custom_components/`.
 3. In Impostazioni → Dispositivi e servizi → Aggiungi integrazione seleziona Clima Smart. Ripeti per ogni split. Usa Configura per cambiare le associazioni. Seleziona lo stesso identificativo della VMC e attiva **Richiedi VMC** per l'ambulatorio.
-4. Nelle risorse delle plance aggiungi `/clima_smart/static/clima-smart.js?v=0.2.0` come modulo JavaScript. Se hai la vecchia risorsa /local/clima-smart.js sostituiscila. Ricarica il browser e inserisci una scheda Manuale.
+4. Nelle risorse delle plance aggiungi `/clima_smart/static/clima-smart.js?v=0.3.0` come modulo JavaScript. Se hai la vecchia risorsa /local/clima-smart.js sostituiscila. Ricarica il browser e inserisci una scheda Manuale.
 
 ```yaml
 type: custom:clima-smart
 ```
 
-La scheda mostra tutti gli ambienti. Tocca una zona per i dettagli. Aggiungi anche le entità **Profilo locale** e **Obiettivo clima** per i comandi.
+La scheda mostra tutte le zone senza elencare manualmente gli ID. Con la versione precedente modifica l’URL della risorsa esistente e ricarica la pagina. Evita di registrare due versioni.
+
+## Comandi della scheda
+- Configura una voce per ogni split in Clima Smart. Le altre entità climate visibili compaiono in fondo in sola lettura. Usa il campo facoltativo YAML `exclude` con una lista di ID per omettere termostati non associati.
+- Scegli Caldo o Freddo per regolare con la stagione indicata. Il compressore si avvia solo se necessario. Spento mantiene la richiesta di spegnimento finché cambi profilo. Manuale sospende i comandi.
+- I tasti + e − modificano l’obiettivo. Con VMC attiva regolano il suo obiettivo stagionale se hai abilitato l’inoltro. Le zone in monitoraggio o in attesa restano protette.
+- Auto, Eco e Spegni chiedono conferma con l’elenco delle stanze. Sostituiscono anche i profili Manuale delle zone locali abilitate. Escludono VMC, monitoraggio e split indisponibili. I comandi partono in sequenza rispettando gli intervalli. Il contatore indica la modalità dello split, non il funzionamento del compressore.
+- Test logico della scheda con `node tests/card.test.cjs`. Il test facoltativo `python tests/card_test.py` richiede Playwright e il relativo Chromium.
 
 ## Prima prova
 Lascia disabilitata l'automazione locale. Controlla gli attributi owner, split e vmc di Stato clima. Con Controllo split VMC attivo deve apparire VMC Smart anche fuori fascia. Con VMC Smart 3.8.0, spegni Controllo split per cedere la gestione. Se era già spento invoca switch.turn_off sul relativo interruttore da Strumenti per sviluppatori → Azioni. La cessione esplicita evita di scambiare un reset per una scelta dell'utente. In caso di errore o assenza della VMC associata attendi la risoluzione. La sospensione non spegne lo split.

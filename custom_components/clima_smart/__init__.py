@@ -5,7 +5,7 @@ from homeassistant.util import dt
 from .engine import owner, numeric, plan, shed
 
 DOMAIN="clima_smart"
-MODES=["Automatica","Comfort","Eco","Presenza","Programmata","Manuale","Boost"]
+MODES=["Automatica","Comfort","Eco","Presenza","Programmata","Manuale","Boost","Caldo","Freddo","Spento"]
 
 async def async_setup(hass, config):
     from pathlib import Path
@@ -72,6 +72,8 @@ class Zone:
         self.previous=current
         season=("cool" if v["season_now"]=="Estate" else "heat") if v.get("season_now") else (
             "cool" if 5<=now.month<=9 else "heat")
+        if control=="Clima Smart" and self.mode in ("Caldo","Freddo"):
+            season="heat" if self.mode=="Caldo" else "cool"
         if self.last_season!=season or control!="Clima Smart":
             self.override=None
         self.last_season=season
@@ -88,7 +90,7 @@ class Zone:
             unit=self.hass.states.get(d["meter"]).attributes.get("unit_of_measurement")
             power=power*1000 if unit=="kW" else power if unit=="W" else None
         energy=numeric(state("energy"))
-        info=dict(room=d["name"],split=eid,owner=control,current=current,temperature=temp,
+        info=dict(enabled=d["enabled"],room=d["name"],split=eid,owner=control,current=current,temperature=temp,
                   humidity=numeric(state("humidity",v.get("h0",a.get("current_humidity")))),
                   goal=goal,season=season,profile=self.mode,group=d["group"],priority=d["priority"],
                   power=power,kwh=energy,cost=round(energy*d["tariff"],2) if energy is not None else None,
@@ -122,7 +124,7 @@ class Zone:
             if row["owner"]=="VMC Smart":
                 return self.info["vmc"]["ac_status"] or row["owner"]
             return "Attesa VMC"
-        if any(e.state.value!="loaded" and (e.options or e.data).get("group")==row["group"]
+        if self.mode!="Spento" and any(e.state.value!="loaded" and (e.options or e.data).get("group")==row["group"]
                for e in self.hass.config_entries.async_entries(DOMAIN) if row["group"]):
             return "Gruppo incompleto"
         if not row["auto"]:
@@ -149,7 +151,7 @@ class Zone:
                 return "Ricalcolo"
             if h and stamp-h.p.get("ac_last",0)<300:
                 return "Attesa ultimo comando VMC"
-            if any(self.hass.states.get(r["split"]) is not r["state"] for r in peers):
+            if action!="off" and any(self.hass.states.get(r["split"]) is not r["state"] for r in peers):
                 return "Ricalcolo gruppo"
             args={"entity_id":eid}
             if action!=mode:
@@ -176,11 +178,26 @@ async def refresh(hass,*args):
     async with shared["lock"]:
         now=dt.now()
         zones=sorted(shared["zones"],key=lambda z:z.d["priority"])
-        rows=[z.read(now) for z in zones]
-        cut=shed(rows)
-        for z,r in zip(zones,rows):
+        rows=[]
+        good=[]
+        for z in zones:
             try:
-                z.status=await z.drive(r,rows,cut,now.timestamp(),shared)
+                rows.append(z.read(now))
+                good.append(z)
+            except Exception as exc:
+                z.info=dict(room=z.d["name"],split=z.d["split"],owner="Attesa dati",enabled=False)
+                z.status="Errore dati "+type(exc).__name__
+                for write in list(z.listeners):
+                    write()
+        failed_groups={z.d["group"] for z in zones if z not in good and z.d.get("group")}
+        cut=shed(rows)
+        for z,r in zip(good,rows):
+            try:
+                if r.get("group") in failed_groups and z.mode!="Spento":
+                    z.status="Gruppo incompleto"
+                    z.info["enabled"]=False
+                else:
+                    z.status=await z.drive(r,rows,cut,now.timestamp(),shared)
             except Exception as exc:
                 z.status="Errore "+type(exc).__name__
             for write in list(z.listeners):
