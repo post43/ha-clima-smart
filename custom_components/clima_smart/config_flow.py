@@ -5,9 +5,9 @@ from homeassistant.core import callback
 
 DOMAIN = "clima_smart"
 FIELDS = dict(split="climate", temperature="sensor", humidity="sensor", window="binary_sensor",
-              presence="binary_sensor", schedule="schedule", meter="sensor", energy="sensor")
+              presence="binary_sensor", schedule="schedule", meter="sensor", energy="sensor", weather="weather", compressor="binary_sensor")
 DEFAULTS = dict(group="", priority=3, winter=21, summer=26, delay=5, watts=0, limit=0,
-                tariff=0.0, lead_max=0, away_delay=0, preferences=False, vmc=False, enabled=False)
+                tariff=0.0, lead_max=0, away_delay=0, preferences=False, manage_auto=True, vmc=False, enabled=False)
 
 def form(data):
     schema = {vol.Required("name", default=data.get("name","")): str}

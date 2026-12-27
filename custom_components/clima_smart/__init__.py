@@ -3,6 +3,7 @@ from datetime import timedelta
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt
 from .learning import Thermal
+from .forecast import weather
 from .engine import owner, numeric, plan, shed
 
 DOMAIN="clima_smart"
@@ -101,7 +102,13 @@ class Zone:
         stamp=now.timestamp()
         model=self.model
         action=a.get("hvac_action")
-        running=current==season and action in (None,"heating" if season=="heat" else "cooling")
+        compressor=state("compressor")
+        compressor=compressor if compressor in ("on","off") else None
+        running=current==season and compressor!="off" and action in (None,"heating" if season=="heat" else "cooling")
+        outdoor,predicted=weather(self.hass,d.get("weather"),stamp)
+        if outdoor is None and not d.get("weather") and v.get("outside_ready"):
+            outdoor=numeric(v.get("t1"))
+        model.passive(stamp,temp,outdoor,current=="off" and window=="off" and compressor!="on")
         model.observe(stamp,temp,season,running and window=="off" and control!="Attesa VMC")
         away_delay=d.get("away_delay",0)
         reduce_away=active and self.mode=="Automatica" and occupied=="off" and period=="on" and away_delay>0
@@ -111,8 +118,9 @@ class Zone:
             if eco_away:
                 goal=max(16,min(30,goal+(-2 if season=="heat" else 2)))
         eta=model.estimate(temp,goal,season)
+        predicted_eta=model.weather_adjust(eta,season,outdoor,predicted)
         early,starts_in=model.anticipate(now,schedule.attributes.get("next_event") if schedule else None,
-            eta,d.get("lead_max",0),active and period=="off" and occupied=="on" and window=="off"
+            predicted_eta,d.get("lead_max",0),active and period=="off" and occupied=="on" and window=="off"
             and temp is not None and current in ("off",season) and self.mode in ("Programmata","Automatica"))
         if early:
             period="on"
@@ -125,6 +133,10 @@ class Zone:
         energy=numeric(state("energy"))
         info=dict(enabled=d["enabled"],room=d["name"],split=eid,owner=control,current=current,temperature=temp,
                   humidity=numeric(state("humidity",v.get("h0",a.get("current_humidity")))),
+                  outdoor=outdoor,forecast=predicted,forecast_eta=predicted_eta,drift_samples=len(model.data.get("drift",[])),
+                  drift_per_hour=self.drift(outdoor,temp),compressor=compressor,
+                  capabilities={key:a.get(key) for key in ("hvac_modes","fan_modes","swing_modes","target_temp_step","min_temp","max_temp","supported_features")},
+                  fan_mode=a.get("fan_mode"),manage_auto=d.get("manage_auto",True),
                   samples=len(model.data[season]),eta=eta if running or early else None,
                   early=early,starts_in=starts_in,away_eco=eco_away,hvac_action=action,
                   suggestion=suggested if suggested!=goal and not eco_away else None,
@@ -135,6 +147,13 @@ class Zone:
         return {**d,**info,"state":s,"auto":d["enabled"] and self.mode!="Manuale" and control=="Clima Smart",
                 "window_state":window,"occupied":occupied,"period":period}
 
+    def drift(self,outdoor,temp):
+        from statistics import median
+        samples=self.model.data.get("drift",[])
+        if len(samples)>=3 and outdoor is not None and temp is not None:
+            return round(median(samples)*(outdoor-temp),2)
+        return None
+
     async def drive(self,row,rows,cut,stamp,shared):
         eid=row["split"]
         s=row["state"]
@@ -143,14 +162,17 @@ class Zone:
         peers=[r for r in rows if row["group"] and r["group"]==row["group"] and r!=row]
         blocked=any(r["current"] not in ("off",season) or
                     (r["owner"]=="VMC Smart" and r["season"]!=season) for r in peers)
+        incomplete=any(e.state.value!="loaded" and (e.options or e.data).get("group")==row["group"]
+                       for e in self.hass.config_entries.async_entries(DOMAIN) if row["group"])
+        blocked=blocked or incomplete
         power=row["power"]
         limits=[r["limit"] for r in rows if r.get("meter")==row.get("meter") and r["limit"]]
-        reduce=eid in cut or bool(row["limit"] and mode=="off" and power is not None
+        reduce=eid in cut or bool(row["limit"] and mode in ("off","auto") and power is not None
                                   and power+row["watts"]>min(limits))
         self.info.update(blocked=blocked,reduce=reduce)
         advice=self.hass.data.setdefault("clima_smart_advice",{})
         if row["enabled"] and row["owner"]=="VMC Smart":
-            advice[eid]=dict(expires=stamp+45,blocked=blocked,reduce=reduce,power=power,season=season,
+            advice[eid]=dict(expires=stamp+45,manage_auto=row["manage_auto"],blocked=blocked,reduce=reduce,power=power,season=season,
                              fault=mode in (None,"unavailable","unknown"))
         else:
             advice.pop(eid,None)
@@ -158,13 +180,14 @@ class Zone:
             if row["owner"]=="VMC Smart":
                 return self.info["vmc"]["ac_status"] or row["owner"]
             return "Attesa VMC"
-        if self.mode!="Spento" and any(e.state.value!="loaded" and (e.options or e.data).get("group")==row["group"]
-               for e in self.hass.config_entries.async_entries(DOMAIN) if row["group"]):
+        if self.mode!="Spento" and incomplete:
             return "Gruppo incompleto"
         if not row["auto"]:
             return "Monitor" if not row["enabled"] else "Manuale"
         if not s or mode in ("unknown","unavailable"):
             return "Split non disponibile"
+        if mode=="auto" and not row["manage_auto"] and self.mode!="Spento":
+            return "Auto protetta"
         action,reason=plan(self.mode,mode,row["temperature"],row["goal"],season,row["window_state"],
                            row["occupied"],row["period"],blocked,None if row["limit"] and power is None else reduce)
         if not action or action==mode=="off":
@@ -176,6 +199,16 @@ class Zone:
             return "In regolazione"
         if (action!=mode and stamp-self.last<60*row["delay"]) or stamp-shared["last"]<30:
             return "Intervallo fra comandi"
+        if action!="off":
+            if attrs.get("temperature_unit","°C")!="°C":
+                return "Richiesti gradi Celsius"
+            if "supported_features" in attrs and not int(attrs["supported_features"]) & 1:
+                return "Setpoint singolo non supportato"
+            step=numeric(attrs.get("target_temp_step")) or 1
+            base=numeric(attrs.get("min_temp")) or 16
+            steps=(row["goal"]-base)/step
+            if abs(steps-round(steps))>1e-5:
+                return "Passo temperatura non supportato"
         if action!="off" and not attrs.get("min_temp",16)<=row["goal"]<=attrs.get("max_temp",30):
             return "Obiettivo fuori intervallo"
         h=self.hub()
@@ -250,6 +283,9 @@ async def async_setup_entry(hass,entry):
     if saved and saved.get("source")==identity:
         zone.model.data=saved
     zone.model.data["source"]=identity
+    if zone.model.data.get("weather")!=zone.d.get("weather"):
+        zone.model.data.pop("drift",None)
+    zone.model.data["weather"]=zone.d.get("weather")
     if not shared["zones"]:
         async def tick(now):
             await refresh(hass)

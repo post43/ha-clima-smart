@@ -75,3 +75,35 @@ class Thermal:
         if len(samples)>=3 and samples.count(median(samples))>=max(3,len(samples)//2+1):
             return int(median(samples))
         return None
+
+    def passive(self,stamp,temp,outside,valid):
+        """Estimate fractional temperature drift per hour, not heat loss in watts."""
+        if (not valid or temp is None or outside is None or not -5<temp<50
+                or not -50<outside<60 or abs(temp-outside)<4):
+            self.idle=None
+            return
+        prev=getattr(self,"idle",None)
+        if not prev or not 0<=stamp-prev[3]<=90 or abs(outside-prev[2])>2:
+            self.idle=(stamp,temp,outside,stamp)
+            return
+        start,initial,ambient,_=prev
+        duration=(stamp-start)/3600
+        self.idle=(start,initial,ambient,stamp)
+        if duration<0.5:
+            return
+        if abs(temp-initial)<0.2 and duration<1.5:
+            return
+        rate=(initial-temp)/((initial-ambient)*duration)
+        if 0<=rate<=0.35:
+            values=self.data.setdefault("drift",[])
+            self.data["drift"]=(values+[round(rate,5)])[-24:]
+            self.dirty=True
+        self.idle=(stamp,temp,outside,stamp)
+
+    def weather_adjust(self,eta,season,current,forecast):
+        samples=self.data.get("drift",[])
+        if eta is None or eta<=0 or len(samples)<3 or current is None or forecast is None:
+            return eta
+        change=(current-forecast)*(1 if season=="heat" else -1)
+        adjustment=median(samples)*change/(60*median(self.data[season]))
+        return ceil(eta*(1+max(-.2,min(.2,adjustment))))

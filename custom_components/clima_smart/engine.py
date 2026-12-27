@@ -21,7 +21,7 @@ def owner(required, count, p, eid):
 def plan(mode, current, temp, goal, season, window, present, scheduled, blocked, power):
     if mode=="Spento":
         return "off","Spegnimento richiesto" if current!="off" else "Spento"
-    if mode=="Manuale" or current not in ("heat","cool","off"):
+    if mode=="Manuale" or current not in ("heat","cool","off","auto"):
         return None,"Manuale o modalità protetta"
     if window=="on" or scheduled=="off" or present=="off":
         return "off","Finestra aperta o zona inattiva"
@@ -33,9 +33,11 @@ def plan(mode, current, temp, goal, season, window, present, scheduled, blocked,
         return "off","Limite potenza"
     if blocked:
         return None,"Vincolo unità esterna"
-    if current not in ("off",season):
+    if current not in ("off","auto",season):
         return "off","Cambio stagione"
     delta=(goal-temp)*(1 if season=="heat" else -1)
+    if current=="auto" and delta<0.5:
+        return "off","Auto • richiesta soddisfatta"
     if current=="off" and delta<0.5:
         return None,"In fascia"
     if delta<=-0.5:
@@ -53,7 +55,7 @@ def shed(zones):
         for z in sorted(rows,key=lambda x:(x["owner"]!="Clima Smart", -x["priority"])):
             if excess<=0:
                 break
-            if z["current"] in ("heat","cool") and (z["auto"] or z["owner"]=="VMC Smart"):
+            if z["current"] in ("heat","cool","auto") and (z["auto"] or z["owner"]=="VMC Smart"):
                 cut.add(z["split"])
                 excess-=z["watts"]
     return cut

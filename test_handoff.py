@@ -22,7 +22,7 @@ def load(name,path):
     spec.loader.exec_module(obj)
     return obj
 cs=load("clima_smart","custom_components/clima_smart/__init__.py")
-vm=load("vmc.split","tests/fixtures/vmc_380_split.py")
+vm=load("vmc.split","tests/fixtures/vmc_390_split.py")
 async def main():
     calls=[]
     async def send(*args,**kwargs):
@@ -78,5 +78,6 @@ async def multi():
     assert len(set(sent))==6
     print("OK • sei spegnimenti scaglionati, due dual e due mono")
 
-asyncio.run(main())
-asyncio.run(multi())
+if __name__=="__main__":
+    asyncio.run(main())
+    asyncio.run(multi())
