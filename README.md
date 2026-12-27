@@ -1,13 +1,27 @@
-# Clima Smart 0.3.0 · beta
+# Clima Smart 0.4.0 · beta
 Gestione multizona per Home Assistant con priorità opzionale a [VMC Smart 3.8.0](https://github.com/post43/ha-vmc-smart). Comandi locali disabilitati al primo avvio. Test eseguiti su dispositivi simulati.
 
 [Apri in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=post43&repository=ha-clima-smart&category=integration)
+
+## Regolazione adattiva e scheda animata
+Il quadrante mostra la temperatura ambiente e un punto bianco per il setpoint (scala 16–30 °C). Arancio per caldo, azzurro per freddo. La ventola e i flussi si animano se lo split segnala attività tramite `hvac_action`. Se manca il segnale restano fermi. La scheda rispetta la preferenza di sistema per il movimento ridotto.
+
+In **Configura** per ogni stanza trovi tre opzioni inizialmente disattivate. Con VMC Smart al comando sono sospese. La VMC conserva le sue fasce e regole.
+
+- **Anticipo adattivo**. Scegli un massimo in minuti e associa un programma settimanale. Nei profili Automatica e Programmata, quando la fascia è chiusa viene letto il prossimo cambio di stato. Il riscaldamento o raffrescamento può partire entro il limite impostato se il modello prevede che sia ora di iniziare. In Automatica la presenza, se configurata, deve essere attiva. Usa Programmata per preparare un ambiente ancora vuoto. Un contatto finestra configurato deve risultare chiuso. L'avvio resta soggetto ai vincoli di potenza, gruppo e temporizzazione.
+- **Eco dopo assenza**. In Automatica con un sensore di presenza e fascia attiva, un valore positivo mantiene l'obiettivo durante il ritardo, poi lo riduce di 2 °C in inverno o lo alza di 2 °C in estate. Il ritorno ripristina il valore precedente. Con zero resta lo spegnimento per assenza.
+- **Suggerimenti**. Nelle modalità locali di comfort registra l’ultima modifica del setpoint per giorno e fascia di due ore. Distingue feriali, fine settimana, caldo e freddo. Propone il valore ripetuto in almeno tre giorni e con maggioranza fra gli ultimi sette giorni osservati entro otto settimane. Occorre toccare il pulsante per applicarlo.
+
+### Cosa impara ogni zona
+Il modello usa la mediana delle ultime 18 velocità di variazione per stagione. Serve un minimo di tre intervalli validi di 10–40 minuti con una variazione utile di almeno 0,35 °C. Un’interruzione dei dati superiore a 90 secondi o una finestra aperta azzera il solo intervallo in corso. Se manca il segnale di attività usa la modalità caldo/freddo e la variazione misurata. La stima in minuti è indicativa e non considera meteo o apporti esterni. I dati sono locali, distinti per zona e ripartono cambiando split o sensore di temperatura. Rimuovere la voce elimina la memoria della zona.
+
+Esegui `python3 test_learning.py` per simulare l'apprendimento e la gestione delle assenze.
 
 ## Installazione
 1. Esegui un backup. Se usi VMC Smart aggiorna alla 3.8.0 prima di abilitare l’automazione condivisa. Mantieni la configurazione esistente.
 2. In HACS → ⋮ → Repository personalizzati aggiungi `https://github.com/post43/ha-clima-smart` come **Integrazione**. Scarica Clima Smart e riavvia Home Assistant. Per l'installazione manuale copia solo `custom_components/clima_smart` nella cartella `/config/custom_components/`.
 3. In Impostazioni → Dispositivi e servizi → Aggiungi integrazione seleziona Clima Smart. Ripeti per ogni split. Usa Configura per cambiare le associazioni. Seleziona lo stesso identificativo della VMC e attiva **Richiedi VMC** per l'ambulatorio.
-4. Nelle risorse delle plance aggiungi `/clima_smart/static/clima-smart.js?v=0.3.0` come modulo JavaScript. Se hai la vecchia risorsa /local/clima-smart.js sostituiscila. Ricarica il browser e inserisci una scheda Manuale.
+4. Nelle risorse delle plance aggiungi `/clima_smart/static/clima-smart.js?v=0.4.0` come modulo JavaScript. Se hai la vecchia risorsa /local/clima-smart.js sostituiscila. Ricarica il browser e inserisci una scheda Manuale.
 
 ```yaml
 type: custom:clima-smart
@@ -32,4 +46,4 @@ Usa lo stesso sensore della potenza totale in W o kW e lo stesso limite su ogni 
 Automatica applica programma e presenza se associati. Programmata richiede un aiutante schedule. Presenza richiede un sensore binario. Comfort ignora entrambi, Eco modifica di 2 °C il target e Boost applica Comfort per 30 minuti poi torna ad Automatica. Finestra aperta richiede arresto nei profili automatici. Manuale sospende i comandi locali. La VMC mantiene sempre la precedenza. Usa sensori in °C, umidità in percentuale e contatti on per apertura o presenza. La stagione deriva dalla VMC, altrimenti maggio–settembre è estate. Isteresi ±0,5 °C. Il target locale temporaneo decade al cambio profilo, stagione, riavvio o ritorno alla VMC.
 Intervallo fra comandi locali della sede 30 secondi. L'intervallo di zona si applica ai cambi modalità anche dopo l'avvio di Home Assistant. Il setpoint viene inviato dopo la conferma della modalità. Per una prova scegli una sola zona e verifica il comportamento del dispositivo prima di abilitare le altre.
 ## Verifiche e limiti
-Esegui python3 test_clima.py e python3 test_handoff.py dalla cartella estratta. Sono simulazioni, non un test su Home Assistant Core. La comunicazione usa il runtime interno VMC 3.8.0. Questa beta non include planimetria, apprendimento predittivo, storico aggregato, deumidificazione coordinata. Per il free cooling restano operative le funzioni native VMC.
+Esegui python3 test_clima.py e python3 test_handoff.py dalla cartella estratta. Sono simulazioni, non un test su Home Assistant Core. La comunicazione usa il runtime interno VMC 3.8.0. Questa beta non include planimetria, storico aggregato, deumidificazione coordinata. Per il free cooling restano operative le funzioni native VMC.

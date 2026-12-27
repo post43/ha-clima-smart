@@ -2,6 +2,7 @@ import asyncio
 from datetime import timedelta
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt
+from .learning import Thermal
 from .engine import owner, numeric, plan, shed
 
 DOMAIN="clima_smart"
@@ -30,6 +31,13 @@ class Zone:
         self.required=self.d["vmc"]
         self.previous=None
         self.last_season=None
+        self.model=Thermal()
+        self.store=None
+
+    def persist(self):
+        if self.store and self.model.dirty:
+            self.store.async_delay_save(lambda: self.model.data,15)
+            self.model.dirty=False
 
     def links(self):
         return [e for e in self.hass.config_entries.async_entries("vmc_smart")
@@ -85,6 +93,31 @@ class Zone:
             goal=max(16,min(30,goal+(-2 if season=="heat" else 2)))
         if control=="VMC Smart":
             goal=p["ac_"+season]
+        active=control=="Clima Smart" and d["enabled"]
+        window=state("window","off")
+        occupied=state("presence",None if self.mode=="Presenza" else "on") if self.mode in ("Presenza","Automatica") else "on"
+        period=state("schedule",None if self.mode=="Programmata" else "on") if self.mode in ("Programmata","Automatica") else "on"
+        schedule=self.hass.states.get(d["schedule"]) if d.get("schedule") else None
+        stamp=now.timestamp()
+        model=self.model
+        action=a.get("hvac_action")
+        running=current==season and action in (None,"heating" if season=="heat" else "cooling")
+        model.observe(stamp,temp,season,running and window=="off" and control!="Attesa VMC")
+        away_delay=d.get("away_delay",0)
+        reduce_away=active and self.mode=="Automatica" and occupied=="off" and period=="on" and away_delay>0
+        eco_away=model.away(stamp,reduce_away,away_delay)
+        if reduce_away:
+            occupied="on"
+            if eco_away:
+                goal=max(16,min(30,goal+(-2 if season=="heat" else 2)))
+        eta=model.estimate(temp,goal,season)
+        early,starts_in=model.anticipate(now,schedule.attributes.get("next_event") if schedule else None,
+            eta,d.get("lead_max",0),active and period=="off" and occupied=="on" and window=="off"
+            and temp is not None and current in ("off",season) and self.mode in ("Programmata","Automatica"))
+        if early:
+            period="on"
+        suggested=model.choice(now,season) if active and d.get("preferences") else None
+        self.persist()
         power=numeric(state("meter"))
         if power is not None:
             unit=self.hass.states.get(d["meter"]).attributes.get("unit_of_measurement")
@@ -92,14 +125,15 @@ class Zone:
         energy=numeric(state("energy"))
         info=dict(enabled=d["enabled"],room=d["name"],split=eid,owner=control,current=current,temperature=temp,
                   humidity=numeric(state("humidity",v.get("h0",a.get("current_humidity")))),
+                  samples=len(model.data[season]),eta=eta if running or early else None,
+                  early=early,starts_in=starts_in,away_eco=eco_away,hvac_action=action,
+                  suggestion=suggested if suggested!=goal and not eco_away else None,
                   goal=goal,season=season,profile=self.mode,group=d["group"],priority=d["priority"],
                   power=power,kwh=energy,cost=round(energy*d["tariff"],2) if energy is not None else None,
                   vmc={k:v.get(k) for k in ("t0","t1","h0","h1","changes","status","ac_goal","ac_status","ac_period","q0","q1")})
         self.info=info
         return {**d,**info,"state":s,"auto":d["enabled"] and self.mode!="Manuale" and control=="Clima Smart",
-                "window_state":state("window","off"),
-                "occupied":state("presence",None if self.mode=="Presenza" else "on") if self.mode in ("Presenza","Automatica") else "on",
-                "period":state("schedule",None if self.mode=="Programmata" else "on") if self.mode in ("Programmata","Automatica") else "on"}
+                "window_state":window,"occupied":occupied,"period":period}
 
     async def drive(self,row,rows,cut,stamp,shared):
         eid=row["split"]
@@ -208,7 +242,14 @@ async def reload_zone(hass,entry):
 
 async def async_setup_entry(hass,entry):
     shared=hass.data.setdefault(DOMAIN,dict(lock=asyncio.Lock(),zones=[],last=0))
+    from homeassistant.helpers.storage import Store
     zone=entry.runtime_data=Zone(hass,entry)
+    zone.store=Store(hass,1,f"{DOMAIN}.{entry.entry_id}")
+    saved=await zone.store.async_load()
+    identity=[zone.d["split"],zone.d.get("temperature")]
+    if saved and saved.get("source")==identity:
+        zone.model.data=saved
+    zone.model.data["source"]=identity
     if not shared["zones"]:
         async def tick(now):
             await refresh(hass)
@@ -224,8 +265,13 @@ async def async_unload_entry(hass,entry):
     if await hass.config_entries.async_unload_platforms(entry,["sensor","select","number"]):
         z=entry.runtime_data
         shared["zones"].remove(z)
+        await z.store.async_save(z.model.data)
         hass.data.get("clima_smart_advice",{}).pop(z.d["split"],None)
         if not shared["zones"]:
             shared["cancel"]()
         return True
     return False
+
+async def async_remove_entry(hass,entry):
+    from homeassistant.helpers.storage import Store
+    await Store(hass,1,f"{DOMAIN}.{entry.entry_id}").async_remove()

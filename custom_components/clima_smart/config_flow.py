@@ -7,7 +7,7 @@ DOMAIN = "clima_smart"
 FIELDS = dict(split="climate", temperature="sensor", humidity="sensor", window="binary_sensor",
               presence="binary_sensor", schedule="schedule", meter="sensor", energy="sensor")
 DEFAULTS = dict(group="", priority=3, winter=21, summer=26, delay=5, watts=0, limit=0,
-                tariff=0.0, vmc=False, enabled=False)
+                tariff=0.0, lead_max=0, away_delay=0, preferences=False, vmc=False, enabled=False)
 
 def form(data):
     schema = {vol.Required("name", default=data.get("name","")): str}
@@ -18,7 +18,7 @@ def form(data):
     for k,v in DEFAULTS.items():
         check = type(v)
         if check in (int,float):
-            lo,hi = {"winter":(16,30),"summer":(16,30),"priority":(1,99),"delay":(1,60)}.get(k,(0,1000000))
+            lo,hi = {"lead_max":(0,120),"away_delay":(0,240),"winter":(16,30),"summer":(16,30),"priority":(1,99),"delay":(1,60)}.get(k,(0,1000000))
             check = vol.All(vol.Coerce(check),vol.Range(min=lo,max=hi))
         schema[vol.Optional(k,default=data.get(k,v))]=check
     return vol.Schema(schema)

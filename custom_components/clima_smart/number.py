@@ -23,7 +23,13 @@ class Target(Base,NumberEntity):
                 raise HomeAssistantError("Inoltro disabilitato")
             await h.change("ac_"+z.info["season"],round(value))
         else:
+            from homeassistant.util import dt
+            if not z.d["enabled"] or z.info.get("away_eco"):
+                raise HomeAssistantError("Regolazione sospesa durante monitoraggio o assenza Eco")
             z.override=round(value)
+            if z.d.get("preferences") and z.mode not in ("Manuale","Spento","Eco"):
+                z.model.choice(dt.now(),z.info["season"],z.override)
+                z.persist()
         await refresh(self.hass)
 
 async def async_setup_entry(hass,entry,async_add_entities):
