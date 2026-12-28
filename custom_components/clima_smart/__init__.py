@@ -13,12 +13,24 @@ DIRECT={"Caldo":"heat","Freddo":"cool","Auto split":"auto","Ventilazione":"fan_o
 MODES=["Automatica","Comfort","Eco","Presenza","Programmata","Manuale","Boost","Caldo","Freddo","Spento","Auto split","Ventilazione","Deumidifica"]
 
 async def async_setup(hass, config):
+    from .trace_log import setup
+    setup(hass)
     from pathlib import Path
     from homeassistant.components.http import StaticPathConfig
     await hass.http.async_register_static_paths([
         StaticPathConfig("/clima_smart/static", str(Path(__file__).parent / "static"), False)
     ])
     return True
+
+def trace(hass,method,*args):
+    monitor=hass.data.get("clima_smart_trace")
+    if monitor:
+        try:
+            getattr(monitor,method)(*args)
+        except Exception:
+            import logging
+            logging.getLogger(__name__).exception("Diagnostica non disponibile")
+
 
 class Zone:
     def __init__(self,hass,entry):
@@ -315,6 +327,7 @@ class Zone:
                 else:
                     service="set_temperature"
                     args["temperature"]=target
+                trace(self.hass,"command",eid,"Clima Smart · diretto",service,args)
                 await asyncio.wait_for(self.hass.services.async_call("climate",service,args,blocking=True),15)
                 shared["last"]=stamp
                 if self.revision!=rev:
@@ -449,6 +462,7 @@ class Zone:
                 self.stop_sent=None
             self.last=shared["last"]=stamp
             try:
+                trace(self.hass,"command",eid,"Clima Smart · automatico",service,args)
                 await asyncio.wait_for(self.hass.services.async_call("climate",service,args,blocking=True),15)
             except Exception:
                 self.stop_sent=None
@@ -501,6 +515,7 @@ async def refresh(hass,*args,requested=None):
                     z.status=await z.drive(r,rows,cut,now.timestamp(),shared)
             except Exception as exc:
                 z.status="Errore "+type(exc).__name__
+            trace(hass,"decision",z)
             for write in list(z.listeners):
                 write()
 
@@ -529,6 +544,7 @@ async def async_setup_entry(hass,entry):
             await refresh(hass)
         shared["cancel"]=async_track_time_interval(hass,tick,timedelta(seconds=15))
     shared["zones"].append(zone)
+    trace(hass,"bind")
     await hass.config_entries.async_forward_entry_setups(entry,["sensor","select","number"])
     entry.async_on_unload(entry.add_update_listener(reload_zone))
     await refresh(hass)
@@ -539,6 +555,10 @@ async def async_unload_entry(hass,entry):
     if await hass.config_entries.async_unload_platforms(entry,["sensor","select","number"]):
         z=entry.runtime_data
         shared["zones"].remove(z)
+        if shared["zones"]:
+            trace(hass,"bind")
+        else:
+            trace(hass,"set_enabled",False)
         await z.store.async_save(z.model.data)
         hass.data.get("clima_smart_advice",{}).pop(z.d["split"],None)
         if not shared["zones"]:
