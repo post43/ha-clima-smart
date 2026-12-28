@@ -6,7 +6,7 @@ from homeassistant.core import callback
 DOMAIN = "clima_smart"
 FIELDS = dict(split="climate", temperature="sensor", humidity="sensor", neighbor="sensor", window="binary_sensor",
               presence="binary_sensor", schedule="schedule", meter="sensor", energy="sensor", weather="weather", compressor="binary_sensor", split_meter="sensor")
-DEFAULTS = dict(twin_enabled=True, group="", priority=3, winter=21, summer=26, delay=5, watts=0, limit=0,
+DEFAULTS = dict(energy_manager=False, reserve=0, start_gap=60, twin_enabled=True, group="", priority=3, winter=21, summer=26, delay=5, watts=0, limit=0,
                 tariff=0.0, activity_watts=0, lead_max=0, away_delay=0, preferences=False, manage_auto=True, vmc=False, enabled=False)
 
 def form(data):
@@ -18,7 +18,7 @@ def form(data):
     for k,v in DEFAULTS.items():
         check = type(v)
         if check in (int,float):
-            lo,hi = {"lead_max":(0,120),"away_delay":(0,240),"winter":(16,30),"summer":(16,30),"priority":(1,99),"delay":(1,60)}.get(k,(0,1000000))
+            lo,hi = {"start_gap":(30,600),"lead_max":(0,120),"away_delay":(0,240),"winter":(16,30),"summer":(16,30),"priority":(1,99),"delay":(1,60)}.get(k,(0,1000000))
             check = vol.All(vol.Coerce(check),vol.Range(min=lo,max=hi))
         schema[vol.Optional(k,default=data.get(k,v))]=check
     return vol.Schema(schema)
@@ -35,6 +35,9 @@ def prepare(hass,d,own=None):
         return "dedicated"
     if d["activity_watts"] and not d.get("split_meter"):
         return "dedicated"
+    if d["energy_manager"] and (d["reserve"] and not d["limit"] or
+                                d["limit"] and d["reserve"]+d["watts"]>d["limit"]):
+        return "budget"
     if d["limit"] and (not d.get("meter") or not d["watts"]):
         return "power"
     if any(e.options.get("split")==d["split"] for e in hass.config_entries.async_entries("vmc_smart")):
