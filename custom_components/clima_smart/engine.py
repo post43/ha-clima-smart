@@ -18,7 +18,7 @@ def owner(required, count, p, eid):
         return "Clima Smart"
     return "Attesa VMC"
 
-def plan(mode, current, temp, goal, season, window, present, scheduled, blocked, power):
+def plan(mode, current, temp, goal, season, window, present, scheduled, blocked, power, band=0.5, virtual=False):
     if mode=="Spento":
         return "off","Spegnimento richiesto" if current!="off" else "Spento"
     if mode in ("Caldo","Freddo") and current in ("dry","fan_only"):
@@ -33,14 +33,16 @@ def plan(mode, current, temp, goal, season, window, present, scheduled, blocked,
         return None,"Misuratore assente"
     if power:
         return "off","Limite potenza"
+    if virtual and current==season and (goal-temp)*(1 if season=="heat" else -1)<=0:
+        return "off","Comfort raggiunto"
     if blocked:
         return None,"Vincolo unità esterna"
     if current not in ("off","auto",season):
         return "off","Cambio stagione"
     delta=(goal-temp)*(1 if season=="heat" else -1)
-    if current=="auto" and delta<0.5:
+    if current=="auto" and (virtual or delta<0.5):
         return "off","Auto • richiesta soddisfatta"
-    if current=="off" and delta<0.5:
+    if current=="off" and round(delta,4)<band:
         return None,"In fascia"
     if delta<=-0.5:
         return "off","Obiettivo raggiunto"
@@ -61,3 +63,24 @@ def shed(zones):
                 cut.add(z["split"])
                 excess-=z["watts"]
     return cut
+
+REGULATIONS = ["Standard", "Termostato stagionale", "Auto caldo/freddo"]
+LIMITS = {"heat_min":"Comfort inverno", "cool_max":"Comfort estate",
+          "night_heat":"Ridotta inverno", "night_cool":"Ridotta estate",
+          "band":"Isteresi termostato"}
+PROFILES = ("Automatica","Programmata","Presenza","Comfort","Eco","Boost")
+
+def limits(settings, reduced=False, eco=False):
+    low, high = settings["heat_min"], settings["cool_max"]
+    if reduced:
+        low, high = settings["night_heat"], settings["night_cool"]
+    if eco:
+        low, high = max(16,low-2), min(30,high+2)
+    return low, high
+
+def cycle(current, temp, low, high, fallback):
+    if current in ("heat","cool"):
+        return current
+    if temp is None:
+        return fallback
+    return "heat" if temp < low else "cool" if temp > high else fallback
