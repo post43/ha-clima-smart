@@ -6,6 +6,7 @@ from homeassistant.util import dt
 from .learning import Thermal
 from .activity import Activity
 from .twin import Twin
+from .energy_manager import Manager, configured
 from .forecast import weather
 from .engine import owner, numeric, plan, shed, REGULATIONS, LIMITS, PROFILES, limits, cycle
 
@@ -206,6 +207,8 @@ class Zone:
             predicted_eta=model.weather_adjust(eta,season,outdoor,predicted)
         suggested=model.choice(now,season) if active and d.get("preferences") else None
         self.persist()
+        meter_state=self.hass.states.get(d["meter"]) if d.get("meter") else None
+        reported=getattr(meter_state,"last_reported",None)
         power=numeric(state("meter"))
         if power is not None:
             unit=self.hass.states.get(d["meter"]).attributes.get("unit_of_measurement")
@@ -233,8 +236,13 @@ class Zone:
                   vmc={k:v.get(k) for k in ("t0","t1","h0","h1","changes","status","ac_goal","ac_status","ac_period","q0","q1")})
         info.update(comfort=cfg,virtual=virtual,reduced=reduced,comfort_range=[low,high],
                     end_cycle=self.model.data.get("end_cycle"))
+        info["energy_manager"]=bool(d.get("energy_manager"))
         self.info=info
         return {**d,**info,"revision":self.revision,"state":s,"auto":d["enabled"] and self.mode!="Manuale" and control=="Clima Smart",
+                "meter_report":reported.timestamp() if reported else None,
+                "eligible_at":max(self.last+60*d.get("delay",5),p.get("ac_last",0)+300 if h else 0),
+                "vmc_start":p.get("ac_start") and p.get("ac_set"),
+                "vmc_band":p.get("ac_band",0.5) if p.get("ac_thermostat") else 0.5,
                 "ordinary_target":ordinary_target,"window_state":window,"occupied":occupied,"period":period}
 
     def drift(self,outdoor,temp):
@@ -308,6 +316,13 @@ class Zone:
                 limits=[z.d["limit"] for z in shared["zones"] if z.d.get("meter")==row.get("meter") and z.d["limit"]]
                 if row["power"] is None or row["power"]+extra>min(limits):
                     raise HomeAssistantError("Limite potenza o misuratore assente")
+            if option and current=="off" and configured(row):
+                manager=shared.setdefault("manager",Manager())
+                configs=[z.d for z in shared["zones"]]
+                manager.gap=max((d.get("start_gap",60) for d in configs if configured(d)),default=60)
+                why=manager.check(row,configs,stamp)
+                if why:
+                    raise HomeAssistantError(why)
             if target is not None:
                 step=numeric(attrs.get("target_temp_step")) or 1
                 lo=numeric(attrs.get("min_temp")) or 16
@@ -333,6 +348,8 @@ class Zone:
                 trace(self.hass,"command",eid,"Clima Smart · diretto",service,args)
                 await asyncio.wait_for(self.hass.services.async_call("climate",service,args,blocking=True),15)
                 shared["last"]=stamp
+                if option and current=="off" and configured(row):
+                    manager.started(stamp,row)
                 if self.revision!=rev:
                     return
                 if option:
@@ -368,6 +385,11 @@ class Zone:
         limits=[r["limit"] for r in rows if r.get("meter")==row.get("meter") and r["limit"]]
         reduce=eid in cut or bool(row["limit"] and mode in ("off","auto") and power is not None
                                   and power+row["watts"]>min(limits))
+        if row.get("manager"):
+            self.info["manager"]=row["manager"]
+            if mode=="off" and row["owner"]=="VMC Smart":
+                # Wait for the VMC to expose a valid goal before granting a start.
+                reduce=reduce or row["manager"]["queue"]!=1
         self.info.update(blocked=blocked,reduce=reduce)
         advice=self.hass.data.setdefault("clima_smart_advice",{})
         if row["enabled"] and row["owner"]=="VMC Smart":
@@ -393,6 +415,8 @@ class Zone:
         action,reason=plan(self.mode,mode,row["temperature"],row["goal"],season,row["window_state"],
                            row["occupied"],row["period"],blocked,None if row["limit"] and power is None else reduce,
                            row["comfort"]["band"] if virtual else 0.5,virtual)
+        if mode=="off" and row.get("defer") and action in ("heat","cool","off"):
+            return "Energy Manager · "+row["defer"]
         if action=="off" and reason=="Cambio stagione" and season not in s.attributes.get("hvac_modes",[]):
             return "Modalità richiesta non supportata"
         if not action or action==mode=="off":
@@ -470,6 +494,11 @@ class Zone:
             except Exception:
                 self.stop_sent=None
                 raise
+            if row.get("manager"):
+                if mode=="off" and action!="off":
+                    shared["manager"].started(stamp,row)
+                if action=="off" and eid in cut:
+                    shared["manager"].hold[eid]=stamp+max(300,60*row["delay"])
             if action=="off":
                 updated=self.hass.states.get(eid)
                 if updated and updated.state=="off":
@@ -516,13 +545,20 @@ async def refresh(hass,*args,requested=None):
                     z.persist()
                 except Exception:
                     z.info["twin"]={"note":"Modello non disponibile"}
-        cut=shed(rows)
+        # Do not stop a running zone solely on an old meter reading.
+        cut=shed([r for r in rows if not configured(r) or r["meter_report"] is None
+                  or now.timestamp()-r["meter_report"]<=300])
+        manager=shared.setdefault("manager",Manager())
+        manager.allocate(rows,now.timestamp(),cut)
         ordered=sorted(zip(good,rows),key=lambda pair:pair[0] is not requested)
         for z,r in ordered:
             try:
                 if r.get("group") in failed_groups and z.mode!="Spento":
                     z.status="Gruppo incompleto"
                     z.info["enabled"]=False
+                    if r["owner"]=="VMC Smart":
+                        hass.data.setdefault("clima_smart_advice",{})[r["split"]]=dict(
+                            blocked=True,reduce=True,expires=now.timestamp()+45)
                 else:
                     z.status=await z.drive(r,rows,cut,now.timestamp(),shared)
             except Exception as exc:
