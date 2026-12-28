@@ -1,4 +1,84 @@
 (() => {
+function splitOptions(hass, cfg, name) {
+  const add=(parent,tag,text)=>{
+    const node=document.createElement(tag);
+    if(text!=null)node.textContent=text;
+    parent.append(node);
+    return node;
+  };
+  const host=add(document.body,"div"), root=host.attachShadow({mode:"open"});
+  add(root,"style",`
+    dialog{width:min(440px,82vw);max-height:80dvh;overflow:auto;background:var(--card-background-color,#162634);color:var(--primary-text-color,#eff7ff);border:1px solid #879aad66;border-radius:20px;padding:20px;font:14px/1.45 system-ui}
+    dialog::backdrop{background:#03132199}
+    h2{margin:0 0 6px;font-size:19px}small{display:block;opacity:.82;margin:6px 0 12px}
+    label{display:block;font-weight:550;margin-top:8px}select,button{box-sizing:border-box;font:inherit;color:inherit;background:#8395a51a;border:1px solid #8395a566;border-radius:10px;padding:9px;min-height:42px}
+    select{width:100%;margin-top:4px}option{background:Canvas;color:CanvasText}
+    footer,section{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(158px,100%),1fr));gap:4px 10px}
+    footer{margin-top:16px}button{cursor:pointer}button:last-child{background:#5de1c7;color:#07252d;font-weight:600}
+    p{overflow-wrap:anywhere}button:disabled{opacity:.55}
+  `);
+  const dlg=add(root,"dialog"), vmc=cfg.domain==="vmc_smart";
+  dlg.setAttribute("aria-label","Opzioni split");
+  dlg.onclose=()=>host.remove();
+  add(dlg,"h2","Opzioni split · "+name);
+  add(dlg,"small","Solo in caldo o freddo, quando "+(vmc?"VMC Smart":"Clima Smart")+" controlla lo split. Il salvataggio non accende il dispositivo e non attiva il profilo.");
+  const pick=add(add(dlg,"label","Profilo"),"select");
+  for(const [key,label] of Object.entries(cfg.profiles)){
+    const o=add(pick,"option",label+(key===cfg.active?" · attivo":""));o.value=key;o.selected=key===cfg.active;
+  }
+  const fields=add(dlg,"div"), note=add(dlg,"p",cfg.note);
+  note.setAttribute("role","status");
+  const actions=add(dlg,"footer"), close=add(actions,"button","Annulla"), save=add(actions,"button","Salva opzioni");
+  close.onclick=()=>dlg.close();
+  let inherit, inputs, dirty=false;
+  function draw(){
+    dirty=false;
+    fields.replaceChildren();inputs=new Map();inherit=null;
+    const profile=pick.value, saved=cfg.values[profile]||{};
+    if(vmc && profile!=="*"){
+      const line=add(fields,"label");
+      inherit=add(line,"input");inherit.type="checkbox";inherit.checked=!(profile in cfg.values);
+      line.append(" Usa il predefinito VMC");
+    }
+    const grid=add(fields,"section");
+    const labels={on:"Attivo",off:"Disattivato",auto:"Automatico",low:"Bassa",medium:"Media",high:"Alta"};
+    for(const [key,f] of Object.entries(cfg.fields)){
+      const select=add(add(grid,"label",f.label),"select");
+      select.title=key;
+      add(select,"option","Non modificare").value="";
+      for(const value of f.choices){
+        const o=add(select,"option",Object.hasOwn(labels,value)?labels[value]:value);
+        o.value=value;o.selected=value===saved[key];
+      }
+      inputs.set(key,select);
+    }
+    const sync=()=>{grid.hidden=!!inherit?.checked;grid.style.display=grid.hidden?"none":"grid"};
+    if(inherit)inherit.onchange=sync;
+    sync();
+    const missing=Object.entries(saved).filter(([k,v])=>!cfg.fields[k]?.choices.includes(v));
+    if(missing.length)add(fields,"small","Non disponibili, verranno rimossi al salvataggio · "+missing.map(([k])=>k).join(", "));
+    if(!inputs.size)add(fields,"small","Nessuna opzione esposta. Controlla la disponibilità dello split e le entità abilitate.");
+    save.disabled=!inputs.size;
+    add(fields,"small","Health compare solo se esposto dal dispositivo. Le modifiche vengono inviate una alla volta nei cicli di regolazione.");
+  }
+  fields.onchange=()=>{dirty=true};
+  let prev=pick.value;
+  pick.onchange=()=>{
+    if(dirty&&!window.confirm("Scartare le modifiche a questo profilo?")){pick.value=prev;return}
+    prev=pick.value;draw();
+  };
+  save.onclick=async()=>{
+    const options={};
+    if(!inherit?.checked)for(const [k,s] of inputs)if(s.value)options[k]=s.value;
+    save.disabled=pick.disabled=true;
+    try{
+      await hass.callService(cfg.domain,"split_options",{entry_id:cfg.entry_id,split:cfg.split,revision:cfg.revision,
+        profile:pick.value,options,inherit:!!inherit?.checked});
+      dlg.close();
+    }catch(e){note.textContent=e.message||"Salvataggio non riuscito";save.disabled=pick.disabled=false}
+  };
+  draw();dlg.showModal();
+}
 const label={heat:'Caldo',cool:'Freddo',off:'Spento',dry:'Deumidifica',fan_only:'Ventola',auto:'Auto',heat_cool:'Auto',unavailable:'Non disponibile',unknown:'Dato assente'};
 const valid=s=>s && !['unknown','unavailable'].includes(s.state);
 const fmt=v=>v==null?'—':Number(v).toLocaleString('it-IT',{maximumFractionDigits:1});
@@ -137,6 +217,10 @@ class ClimaSmart extends HTMLElement {
    shift(-1);el(group,'strong',fmt(valid(num)?value:a.goal)+' °C');shift(1);
    if(can&&a.suggestion!=null&&!vmc&&profile.state!=="Eco"){
     button(box,'Applica abitudine · '+fmt(a.suggestion)+' °C',()=>this.send('number',[a.target_entity],a.suggestion));
+   }
+   if(a.split_options && this.h.user?.is_admin){
+    button(box,"Opzioni split per profilo",()=>splitOptions(this.h,a.split_options,a.room));
+    if(a.split_options.note)el(box,"small",a.split_options.note);
    }
    if(local(z)){
     const controls=row(box),select=el(controls,'select');select.setAttribute('aria-label','Profilo '+a.room);select.disabled=!!this.busy;
