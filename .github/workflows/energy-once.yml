@@ -1,0 +1,18 @@
+name: Release 1.0.0
+on:
+  push:
+    branches: ['release/energy-1.0.0']
+    paths: ['.github/workflows/energy-once.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'post43/ha-clima-smart' && github.event.before == 'a0636197b899d49b650a4fefba37a9ef63bb1415'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "Energy Manager"
+          gh release create v1.0.0  --repo post43/ha-clima-smart --target a0636197b899d49b650a4fefba37a9ef63bb1415 --title "Clima Smart 1.0.0" --notes "Energy Manager • Clima Smart 1.0.0 e Card 1.8.0. Abilitazione per zona in Configura. Avvii scaglionati, precedenza VMC, coda dinamica e margine opzionale con misuratore. Funzione disattivata di default. Aggiornamento manuale da HACS."
