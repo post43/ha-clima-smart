@@ -6,7 +6,7 @@ from homeassistant.util import dt
 from .learning import Thermal
 from .activity import Activity
 from .forecast import weather
-from .engine import owner, numeric, plan, shed
+from .engine import owner, numeric, plan, shed, REGULATIONS, LIMITS, PROFILES, limits, cycle
 
 DOMAIN="clima_smart"
 DIRECT={"Caldo":"heat","Freddo":"cool","Auto split":"auto","Ventilazione":"fan_only","Deumidifica":"dry"}
@@ -41,6 +41,31 @@ class Zone:
         self.model=Thermal()
         self.activity=Activity()
         self.store=None
+
+    def comfort(self):
+        return dict(regulation="Standard",heat_min=self.d["winter"],cool_max=self.d["summer"],
+                    night_heat=min(19,self.d["winter"]),night_cool=max(29,self.d["summer"]),
+                    band=0.5) | self.model.data.get("comfort",{})
+
+    async def configure(self,key,value):
+        from homeassistant.exceptions import HomeAssistantError
+        async with self.hass.data[DOMAIN]["lock"]:
+            if self.authority()!="Clima Smart" or not self.d["enabled"]:
+                raise HomeAssistantError("Zona in monitoraggio o riservata alla VMC")
+            cfg=self.comfort()
+            cfg[key]=value
+            if (cfg["regulation"] not in REGULATIONS or not 0.3<=cfg["band"]<=3 or
+                any(not 16<=cfg[k]<=30 for k in LIMITS if k!="band")):
+                raise HomeAssistantError("Valore non valido")
+            if cfg["regulation"]!="Standard" and not (
+                cfg["night_heat"]<=cfg["heat_min"]<cfg["cool_max"]<=cfg["night_cool"]):
+                raise HomeAssistantError("Verifica i limiti: ridotta inverno ≤ inverno < estate ≤ ridotta estate")
+            self.revision+=1
+            self.override=None
+            self.model.data["comfort"]=cfg
+            if self.store:
+                await self.store.async_save(self.model.data)
+        await refresh(self.hass,requested=self)
 
     def persist(self):
         if self.store and self.model.dirty:
@@ -86,6 +111,13 @@ class Zone:
         if self.previous and self.previous!=current:
             self.last=now.timestamp()
             self.off_since=self.last if current=="off" else None
+        history=self.model.data
+        if current in ("heat","cool") and history.get("running_cycle")!=current:
+            history["running_cycle"]=current
+            self.model.dirty=True
+        if current=="off" and history.get("running_cycle"):
+            history["end_cycle"]=[history.pop("running_cycle"),now.timestamp()]
+            self.model.dirty=True
         self.previous=current
         if current=="off":
             self.stop_sent=None
@@ -95,19 +127,28 @@ class Zone:
             season="heat" if self.mode=="Caldo" else "cool"
         if self.mode=="Manuale" and current in ("heat","cool") and control=="Clima Smart":
             season=current
-        if self.last_season!=season or control!="Clima Smart":
-            self.override=None
-        self.last_season=season
         temp=numeric(state("temperature",v.get("t0")))
         if temp is None and not d.get("temperature"):
             temp=numeric(a.get("current_temperature"))
+        cfg=self.comfort()
+        virtual=(control=="Clima Smart" and d["enabled"] and self.mode in PROFILES
+                 and cfg["regulation"]!="Standard")
+        adaptive=virtual and cfg["regulation"]=="Auto caldo/freddo"
+        low,high=limits(cfg,eco=self.mode=="Eco")
+        if adaptive:
+            season=cycle(current,temp,low,high,season)
+        if self.last_season!=season or control!="Clima Smart":
+            self.override=None
+        self.last_season=season
         goal=self.override or d["winter" if season=="heat" else "summer"]
         if self.mode=="Manuale" and self.override is None and numeric(a.get("temperature")) is not None:
             goal=numeric(a.get("temperature"))
         if self.mode=="Eco" and self.override is None:
             goal=max(16,min(30,goal+(-2 if season=="heat" else 2)))
         if control=="VMC Smart":
-            goal=p["ac_"+season]
+            goal=numeric(v.get("ac_goal")) or p["ac_"+season]
+        if virtual:
+            goal=low if season=="heat" else high
         active=control=="Clima Smart" and d["enabled"]
         window=state("window","off")
         occupied=state("presence",None if self.mode=="Presenza" else "on") if self.mode in ("Presenza","Automatica") else "on"
@@ -138,6 +179,16 @@ class Zone:
             and temp is not None and current in ("off",season) and self.mode in ("Programmata","Automatica"))
         if early:
             period="on"
+        reduced=virtual and period=="off" and bool(d.get("schedule"))
+        if virtual:
+            low,high=limits(cfg,reduced,self.mode=="Eco" or eco_away)
+            if adaptive:
+                season=cycle(current,temp,low,high,season)
+            goal=low if season=="heat" else high
+            if reduced:
+                period="on"
+            eta=model.estimate(temp,goal,season)
+            predicted_eta=model.weather_adjust(eta,season,outdoor,predicted)
         suggested=model.choice(now,season) if active and d.get("preferences") else None
         self.persist()
         power=numeric(state("meter"))
@@ -165,6 +216,8 @@ class Zone:
                   goal=goal,season=season,profile=self.mode,group=d["group"],priority=d["priority"],
                   power=power,kwh=energy,cost=round(energy*d["tariff"],2) if energy is not None else None,
                   vmc={k:v.get(k) for k in ("t0","t1","h0","h1","changes","status","ac_goal","ac_status","ac_period","q0","q1")})
+        info.update(comfort=cfg,virtual=virtual,reduced=reduced,comfort_range=[low,high],
+                    end_cycle=self.model.data.get("end_cycle"))
         self.info=info
         return {**d,**info,"revision":self.revision,"state":s,"auto":d["enabled"] and self.mode!="Manuale" and control=="Clima Smart",
                 "window_state":window,"occupied":occupied,"period":period}
@@ -205,6 +258,12 @@ class Zone:
                 return
             if row["window_state"]!="off":
                 raise HomeAssistantError("Finestra aperta o stato non disponibile")
+            if option and mode in ("heat","cool") and row["comfort"]["regulation"]!="Standard":
+                last=row.get("end_cycle")
+                if current in ("heat","cool") and current!=mode:
+                    raise HomeAssistantError("Spegni lo split prima di invertire il ciclo")
+                if current=="off" and last and last[0]!=mode and stamp-last[1]<600:
+                    raise HomeAssistantError(f"Attesa inversione · riprova fra {ceil(last[1]+600-stamp)} s")
             if option and current=="off" and self.off_since is not None:
                 seconds=ceil(self.off_since+60*row["delay"]-stamp)
                 if seconds>0:
@@ -220,6 +279,11 @@ class Zone:
                     if peer is self or peer.d.get("group")!=group:
                         continue
                     other=peer.read(now)
+                    ended=other.get("end_cycle")
+                    if (option and mode in ("heat","cool") and current=="off" and ended
+                        and row["comfort"]["regulation"]!="Standard"
+                        and ended[0]!=mode and stamp-ended[1]<600):
+                        raise HomeAssistantError("Attesa inversione unità esterna")
                     if (other["current"]!="off" and not (mode in ("heat","cool") and other["current"]==mode)
                         or other["owner"]=="Attesa VMC"
                         or other["owner"]=="VMC Smart" and other["season"]!=mode):
@@ -278,7 +342,12 @@ class Zone:
                     (r["owner"]=="VMC Smart" and r["season"]!=season) for r in peers)
         incomplete=any(e.state.value!="loaded" and (e.options or e.data).get("group")==row["group"]
                        for e in self.hass.config_entries.async_entries(DOMAIN) if row["group"])
-        blocked=blocked or incomplete
+        blocked=blocked or incomplete or any(r["owner"]=="Attesa VMC" for r in peers)
+        if row.get("virtual") and row["group"] and not peers:
+            blocked=True
+        if row["owner"]=="VMC Smart" and mode=="off":
+            blocked=blocked or any(r.get("end_cycle") and r["end_cycle"][0]!=season
+                                  and stamp-r["end_cycle"][1]<600 for r in peers)
         power=row["power"]
         limits=[r["limit"] for r in rows if r.get("meter")==row.get("meter") and r["limit"]]
         reduce=eid in cut or bool(row["limit"] and mode in ("off","auto") and power is not None
@@ -302,8 +371,12 @@ class Zone:
             return "Split non disponibile"
         if mode=="auto" and not row["manage_auto"] and self.mode!="Spento":
             return "Auto protetta"
+        virtual=row.get("virtual",False)
+        if virtual and mode=="off" and "off" not in s.attributes.get("hvac_modes",[]):
+            return "Termostato • arresto non supportato"
         action,reason=plan(self.mode,mode,row["temperature"],row["goal"],season,row["window_state"],
-                           row["occupied"],row["period"],blocked,None if row["limit"] and power is None else reduce)
+                           row["occupied"],row["period"],blocked,None if row["limit"] and power is None else reduce,
+                           row["comfort"]["band"] if virtual else 0.5,virtual)
         if action=="off" and reason=="Cambio stagione" and season not in s.attributes.get("hvac_modes",[]):
             return "Modalità richiesta non supportata"
         if not action or action==mode=="off":
@@ -319,6 +392,11 @@ class Zone:
             seconds=max(1,ceil(seconds))
             self.info.update(wait_seconds=seconds,requested_action=action)
             return f"{why} · {seconds//60}:{seconds%60:02d}"
+        if virtual and action in ("heat","cool") and mode=="off":
+            for other in [row,*peers]:
+                last=other.get("end_cycle")
+                if last and last[0]!=action and stamp-last[1]<600:
+                    return waiting(last[1]+600-stamp,"Attesa inversione")
         if action=="off" and self.stop_sent is not None:
             elapsed=stamp-self.stop_sent
             if elapsed<30:
