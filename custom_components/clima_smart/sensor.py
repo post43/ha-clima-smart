@@ -1,6 +1,7 @@
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.helpers import entity_registry as er
 from .base import Base
+from .engine import LIMITS
 
 class Status(Base,SensorEntity):
     @property
@@ -12,6 +13,8 @@ class Status(Base,SensorEntity):
         registry=er.async_get(self.hass)
         prefix=self.z.entry.entry_id+"_"
         return {"clima_smart":True,**self.z.info,
+                "comfort_entities":{k:registry.async_get_entity_id("select" if k=="regulation" else "number",
+                                      "clima_smart",prefix+k) for k in ["regulation",*LIMITS]},
                 "profile_entity":registry.async_get_entity_id("select","clima_smart",prefix+"mode"),
                 "target_entity":registry.async_get_entity_id("number","clima_smart",prefix+"goal")}
 
