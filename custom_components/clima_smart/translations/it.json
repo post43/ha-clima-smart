@@ -6,6 +6,8 @@
         "data": {
           "name": "Ambiente",
           "split": "Split",
+          "twin_enabled": "Gemello termico e previsioni",
+          "neighbor": "Temperatura ambiente adiacente (°C, facoltativa)",
           "temperature": "Temperatura ambiente (°C)",
           "humidity": "Umidità (%)",
           "window": "Finestra aperta",
@@ -47,6 +49,8 @@
         "data": {
           "name": "Ambiente",
           "split": "Split",
+          "twin_enabled": "Gemello termico e previsioni",
+          "neighbor": "Temperatura ambiente adiacente (°C, facoltativa)",
           "temperature": "Temperatura ambiente (°C)",
           "humidity": "Umidità (%)",
           "window": "Finestra aperta",
