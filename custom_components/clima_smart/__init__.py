@@ -5,6 +5,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt
 from .learning import Thermal
 from .activity import Activity
+from .twin import Twin
 from .forecast import weather
 from .engine import owner, numeric, plan, shed, REGULATIONS, LIMITS, PROFILES, limits, cycle
 
@@ -52,6 +53,7 @@ class Zone:
         self.last_season=None
         self.model=Thermal()
         self.activity=Activity()
+        self.twin=Twin()
         self.store=None
 
     def comfort(self):
@@ -186,6 +188,7 @@ class Zone:
                 goal=max(16,min(30,goal+(-2 if season=="heat" else 2)))
         eta=model.estimate(temp,goal,season)
         predicted_eta=model.weather_adjust(eta,season,outdoor,predicted)
+        ordinary_target=goal
         early,starts_in=model.anticipate(now,schedule.attributes.get("next_event") if schedule else None,
             predicted_eta,d.get("lead_max",0),active and period=="off" and occupied=="on" and window=="off"
             and temp is not None and current in ("off",season) and self.mode in ("Programmata","Automatica"))
@@ -232,7 +235,7 @@ class Zone:
                     end_cycle=self.model.data.get("end_cycle"))
         self.info=info
         return {**d,**info,"revision":self.revision,"state":s,"auto":d["enabled"] and self.mode!="Manuale" and control=="Clima Smart",
-                "window_state":window,"occupied":occupied,"period":period}
+                "ordinary_target":ordinary_target,"window_state":window,"occupied":occupied,"period":period}
 
     def drift(self,outdoor,temp):
         from statistics import median
@@ -504,6 +507,15 @@ async def refresh(hass,*args,requested=None):
                 z.info.update(z.activity.evaluate(now.timestamp(),r,rows,z.model))
             except Exception:
                 z.info.update(activity="unknown",activity_source="unknown",activity_reason="Stima non disponibile")
+            if r.get("twin_enabled",True):
+                try:
+                    neighbor=hass.states.get(r["neighbor"]) if r.get("neighbor") else None
+                    nearby=(numeric(neighbor.state) if neighbor and
+                            neighbor.attributes.get("unit_of_measurement")=="°C" else None)
+                    z.info["twin"]=z.twin.update(z.model,r,now.timestamp(),nearby)
+                    z.persist()
+                except Exception:
+                    z.info["twin"]={"note":"Modello non disponibile"}
         cut=shed(rows)
         ordered=sorted(zip(good,rows),key=lambda pair:pair[0] is not requested)
         for z,r in ordered:
