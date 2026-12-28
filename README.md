@@ -120,3 +120,12 @@ Nelle opzioni di ciascuna zona puoi attivare separatamente le tre funzioni. Apri
 - **Comfort percepito** attivo di default. Da 20 °C, con umidità valida, mostra il contributo del caldo umido secondo [Humidex](https://doi.org/10.1002/joc.7833). È una stima indicativa basata su aria e umidità, senza ventilazione, irraggiamento o abbigliamento. Con indice almeno 30 e umidità almeno 65% propone di valutare la deumidificazione. Sono soglie applicative.
 - **Impara le presenze** disattivato di default. Associa un sensore binario di presenza. Per ogni mezz'ora servono 15 minuti di osservazione continua e almeno 5 minuti di presenza per segnarla occupata. Un'interruzione oltre 90 secondi azzera il conteggio parziale. Confronta lo stesso giorno della settimana nelle ultime otto settimane. Evidenzia la prima fascia abituale entro due ore con almeno 3 settimane osservate e presenza nel 75% o più dei casi. Non distingue le festività. Disattivare o sostituire il sensore cancella il profilo locale delle presenze. Lo storico di Home Assistant segue le impostazioni del registratore.
 - **Suggerisci temperature** disattivato di default. Per caldo e freddo separati, considera le scelte sul target di zona nella stessa finestra di due ore. Precedenza allo stesso giorno della settimana, poi lunedì–venerdì o fine settimana. Almeno tre giorni concordi e maggioranza sulle ultime sette scelte giornaliere entro 56 giorni. Conferma con **Applica abitudine** quando disponibile.
+
+
+## Opzioni split per profilo · 1.2.0
+
+Con Clima Smart 1.2.0 e Clima Smart Card 1.10.0 apri la zona e scegli **Opzioni split per profilo** come amministratore. Ogni split ha impostazioni proprie per Automatica, Programmata, Presenza, Comfort, Eco, Boost, Caldo e Freddo. La scelta del profilo in questa finestra serve solo per modificarlo.
+
+Ventola, alette verticali e orizzontali, preset e opzioni come Health dipendono dalle entità disponibili in Home Assistant per quel dispositivo. **Non modificare** lascia il valore attuale, anche se proviene dal profilo precedente. Evita preset che cambiano la temperatura se vuoi preservare il setpoint.
+
+Il salvataggio non invia comandi diretti. Durante la regolazione in caldo o freddo, il gestore attivo invia al massimo una modifica per ciclo dopo la stabilizzazione del setpoint. Le impostazioni già inviate non vengono forzate a ogni lettura. VMC Smart mantiene la priorità quando controlla lo split. Nessun aggiornamento del firmware è richiesto.
