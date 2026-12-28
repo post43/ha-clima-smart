@@ -13,6 +13,9 @@
           "window": "Finestra aperta",
           "presence": "Presenza",
           "schedule": "Programma settimanale",
+          "energy_manager": "Energy Manager · includi nella coda della sede",
+          "start_gap": "Intervallo minimo fra avvii (30–600 s)",
+          "reserve": "Margine da mantenere libero (W)",
           "meter": "Potenza sede (W o kW)",
           "energy": "Energia cumulativa (kWh)",
           "group": "Unità esterna condivisa (nome comune)",
@@ -38,6 +41,7 @@
     },
     "error": {
       "duplicate": "Controlla nome e split già associati.",
+      "budget": "Imposta un limite sufficiente per margine e potenza prevista.",
       "power": "Indica misuratore e potenza prevista.",
       "dedicated": "Seleziona un misuratore dedicato a questo solo split o azzera la soglia."
     }
@@ -56,6 +60,9 @@
           "window": "Finestra aperta",
           "presence": "Presenza",
           "schedule": "Programma settimanale",
+          "energy_manager": "Energy Manager · includi nella coda della sede",
+          "start_gap": "Intervallo minimo fra avvii (30–600 s)",
+          "reserve": "Margine da mantenere libero (W)",
           "meter": "Potenza sede (W o kW)",
           "energy": "Energia cumulativa (kWh)",
           "group": "Unità esterna condivisa (nome comune)",
@@ -81,6 +88,7 @@
     },
     "error": {
       "duplicate": "Controlla nome e split già associati.",
+      "budget": "Imposta un limite sufficiente per margine e potenza prevista.",
       "power": "Indica misuratore e potenza prevista.",
       "dedicated": "Seleziona un misuratore dedicato a questo solo split o azzera la soglia."
     }
