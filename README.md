@@ -1,4 +1,4 @@
-# Clima Smart 1.0.0
+# Clima Smart 1.1.0
 Gestione multizona per Home Assistant con priorità opzionale a [VMC Smart 3.9.0](https://github.com/post43/ha-vmc-smart). Comandi locali disabilitati al primo avvio. Test eseguiti su dispositivi simulati.
 
 [Apri in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=post43&repository=ha-clima-smart&category=integration)
@@ -112,3 +112,11 @@ Esegui python3 test_clima.py e python3 test_handoff.py dalla cartella estratta. 
 
 ## 0.6.1 · Arresto e cambio profilo
 Il profilo Spento invia subito la richiesta di spegnimento alle zone locali abilitate, anche durante l’intervallo fra comandi. Lo stesso vale per l’arresto intermedio necessario passando da caldo a freddo o viceversa. Rimangono le protezioni di riavvio, i blocchi di gruppo e la priorità VMC. Se la macchina non conferma entro 30 secondi puoi riprovare. Il tempo residuo indicato è aggiornato ad ogni ciclo di regolazione. Caldo e Freddo sono profili termostatici, quindi non impongono l’accensione quando l’obiettivo è già soddisfatto. Esegui python3 test_stop.py per verificare la sequenza simulata.
+
+## Comfort e abitudini · 1.1.0
+
+Nelle opzioni di ciascuna zona puoi attivare separatamente le tre funzioni. Apri **Comfort e abitudini** nella card 1.9.0. Nessuna nuova accensione automatica. La priorità VMC resta invariata.
+
+- **Comfort percepito** attivo di default. Da 20 °C, con umidità valida, mostra il contributo del caldo umido secondo [Humidex](https://doi.org/10.1002/joc.7833). È una stima indicativa basata su aria e umidità, senza ventilazione, irraggiamento o abbigliamento. Con indice almeno 30 e umidità almeno 65% propone di valutare la deumidificazione. Sono soglie applicative.
+- **Impara le presenze** disattivato di default. Associa un sensore binario di presenza. Per ogni mezz'ora servono 15 minuti di osservazione continua e almeno 5 minuti di presenza per segnarla occupata. Un'interruzione oltre 90 secondi azzera il conteggio parziale. Confronta lo stesso giorno della settimana nelle ultime otto settimane. Evidenzia la prima fascia abituale entro due ore con almeno 3 settimane osservate e presenza nel 75% o più dei casi. Non distingue le festività. Disattivare o sostituire il sensore cancella il profilo locale delle presenze. Lo storico di Home Assistant segue le impostazioni del registratore.
+- **Suggerisci temperature** disattivato di default. Per caldo e freddo separati, considera le scelte sul target di zona nella stessa finestra di due ore. Precedenza allo stesso giorno della settimana, poi lunedì–venerdì o fine settimana. Almeno tre giorni concordi e maggioranza sulle ultime sette scelte giornaliere entro 56 giorni. Conferma con **Applica abitudine** quando disponibile.
