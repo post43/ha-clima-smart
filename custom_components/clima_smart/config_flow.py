@@ -7,7 +7,7 @@ DOMAIN = "clima_smart"
 FIELDS = dict(split="climate", temperature="sensor", humidity="sensor", neighbor="sensor", window="binary_sensor",
               presence="binary_sensor", schedule="schedule", meter="sensor", energy="sensor", weather="weather", compressor="binary_sensor", split_meter="sensor")
 DEFAULTS = dict(energy_manager=False, reserve=0, start_gap=60, twin_enabled=True, group="", priority=3, winter=21, summer=26, delay=5, watts=0, limit=0,
-                tariff=0.0, activity_watts=0, lead_max=0, away_delay=0, preferences=False, manage_auto=True, vmc=False, enabled=False)
+                tariff=0.0, activity_watts=0, lead_max=0, away_delay=0, humidex=True, learn_presence=False, preferences=False, manage_auto=True, vmc=False, enabled=False)
 
 def form(data):
     schema = {vol.Required("name", default=data.get("name","")): str}
