@@ -1,7 +1,19 @@
-# Clima Smart 0.6.2 · beta
+# Clima Smart 0.7.0 · beta
 Gestione multizona per Home Assistant con priorità opzionale a [VMC Smart 3.9.0](https://github.com/post43/ha-vmc-smart). Comandi locali disabilitati al primo avvio. Test eseguiti su dispositivi simulati.
 
 [Apri in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=post43&repository=ha-clima-smart&category=integration)
+
+## Termostato per ambiente · Clima Smart 0.7.0 e Card 1.5.0
+
+Nella scheda della zona apri **Termostato**. Imposta i limiti prima di scegliere la regolazione. Tocca i gradi per aprire il controllo di Home Assistant. Serve una zona locale abilitata. Con VMC Smart al comando usa la card VMC. Quando rilasci esplicitamente lo split dalla VMC, Clima Smart riprende la propria configurazione.
+
+- **Standard** conserva le regole precedenti e disattiva il nuovo termostato.
+- **Termostato stagionale** usa il limite pertinente alla stagione.
+- **Auto caldo/freddo** sceglie in base alla temperatura. Con limiti 21–26 °C e isteresi 0,5 °C avvia a 20,5 °C o meno oppure a 26,5 °C o più. Si ferma al rientro a 21 o 26 °C. Prima di invertire il ciclo attende almeno dieci minuti dallo spegnimento osservato. Auto split resta il comando nativo del dispositivo.
+
+Con i due termostati, nei profili Automatica e Programmata con orario collegato, fuori fascia valgono le soglie ridotte (inizialmente 19–29 °C, estese se necessario). Lo split può quindi accendersi anche fuori orario. La presenza, le finestre, le protezioni di potenza e l’anticipo appreso continuano a intervenire. Il profilo Eco amplia di 2 °C per lato i limiti ordinari. I comandi espliciti, Manuale e Spento hanno precedenza. Nei profili termostatici i tasti + e − modificano il limite indicato, anche dopo un riavvio.
+
+Assegna lo stesso gruppo alle unità dello stesso dual e lascia vuoto il gruppo dei mono. Un secondo split in modalità incompatibile blocca l’avvio. Se il gruppo ha una sola zona, i nuovi termostati attendono la configurazione della seconda. Mantieni attiva la zona Clima Smart collegata alla VMC per il coordinamento.
 
 ## Comandi diretti · 0.6.2
 
