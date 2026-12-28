@@ -18,6 +18,8 @@ MODES=["Automatica","Comfort","Eco","Presenza","Programmata","Manuale","Boost","
 async def async_setup(hass, config):
     from .trace_log import setup
     setup(hass)
+    from . import split_options
+    split_options.register(hass,DOMAIN,Zone)
     from pathlib import Path
     from homeassistant.components.http import StaticPathConfig
     await hass.http.async_register_static_paths([
@@ -375,6 +377,9 @@ class Zone:
         eid=row["split"]
         s=row["state"]
         mode=row["current"]
+        if mode=="off" or not row.get("auto") or self.mode in ("Manuale","Spento"):
+            self.options_cycle=None
+            self.options_note=""
         season=row["season"]
         peers=[r for r in rows if row["group"] and r["group"]==row["group"] and r!=row]
         blocked=any(r["current"] not in ("off",season) or
@@ -431,6 +436,15 @@ class Zone:
         if action not in attrs.get("hvac_modes",[]):
             return "Modalità non supportata"
         if action==mode and numeric(attrs.get("temperature"))==row["goal"]:
+            config=self.model.data.get("split_options")
+            if config:
+                from .split_options import apply
+                hub=self.hub()
+                async with (hub.lock if hub else asyncio.Lock()):
+                    await apply(self,eid,mode,self.mode,config,lambda: (
+                        self.authority()=="Clima Smart" and self.hub() is hub and self in shared["zones"]
+                        and self.d["enabled"] and self.revision==row["revision"]
+                        and self.hass.states.get(eid) is s))
             return "In regolazione"
         explicit_stop=action=="off" and self.mode=="Spento"
         change_stop=action=="off" and reason=="Cambio stagione" and self.mode in ("Caldo","Freddo")
