@@ -3,6 +3,7 @@ from math import ceil
 from datetime import timedelta
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt
+from .habits import routine, perceived
 from .learning import Thermal
 from .activity import Activity
 from .twin import Twin
@@ -206,7 +207,6 @@ class Zone:
             eta=model.estimate(temp,goal,season)
             predicted_eta=model.weather_adjust(eta,season,outdoor,predicted)
         suggested=model.choice(now,season) if active and d.get("preferences") else None
-        self.persist()
         meter_state=self.hass.states.get(d["meter"]) if d.get("meter") else None
         reported=getattr(meter_state,"last_reported",None)
         power=numeric(state("meter"))
@@ -220,9 +220,15 @@ class Zone:
         target=numeric(a.get("temperature"))
         if target is None and current!="heat_cool" and (active or control=="VMC Smart"):
             target=numeric(v.get("ac_goal")) if control=="VMC Smart" else goal
+        humidity=numeric(state("humidity",v.get("h0",a.get("current_humidity"))))
+        pattern=routine(model,now,d.get("presence") if d.get("learn_presence") else None,state("presence"))
+        self.persist()
+        if d.get("learn_presence") and not d.get("presence"):
+            pattern="Configura un sensore di presenza"
         energy=numeric(state("energy"))
         info=dict(enabled=d["enabled"],room=d["name"],split=eid,owner=control,current=current,temperature=temp,
-                  humidity=numeric(state("humidity",v.get("h0",a.get("current_humidity")))),
+                  humidity=humidity,insights=dict(comfort=perceived(temp,humidity) if d.get("humidex",True) else None,
+                  presence=pattern,preferences=bool(d.get("preferences"))),
                   split_power=split_power,split_target=target,
                   outdoor=outdoor,forecast=predicted,forecast_eta=predicted_eta,drift_samples=len(model.data.get("drift",[])),
                   drift_per_hour=self.drift(outdoor,temp),compressor=compressor,
