@@ -33,5 +33,16 @@ class Profile(Base,SelectEntity,RestoreEntity):
         self.async_write_ha_state()
         await refresh(self.hass,requested=self.z)
 
+from .engine import REGULATIONS
+
+class Regulation(Base,SelectEntity):
+    _attr_options=REGULATIONS
+    @property
+    def current_option(self):
+        return self.z.comfort()["regulation"]
+
+    async def async_select_option(self,option):
+        await self.z.configure("regulation",option)
+
 async def async_setup_entry(hass,entry,async_add_entities):
-    async_add_entities([Profile(entry.runtime_data,"mode","Profilo locale","tune")])
+    async_add_entities([Regulation(entry.runtime_data,"regulation","Regolazione","thermostat"),Profile(entry.runtime_data,"mode","Profilo locale","tune")])
