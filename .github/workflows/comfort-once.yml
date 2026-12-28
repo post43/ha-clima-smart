@@ -1,0 +1,18 @@
+name: Release 0.7.0
+on:
+  push:
+    branches: ['release/comfort-0.7.0']
+    paths: ['.github/workflows/comfort-once.yml']
+permissions:
+  contents: write
+jobs:
+  publish:
+    if: github.repository == 'post43/ha-clima-smart' && github.event.before == '77d166aef1f652b7b2d067778cf9268c4917db1f'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "Clima Smart"
+          gh release create v0.7.0  --repo post43/ha-clima-smart --target 77d166aef1f652b7b2d067778cf9268c4917db1f --title "Clima Smart 0.7.0" --notes "Termostato stagionale e Auto caldo/freddo per ambiente. Clima Smart 0.7.0 e Card 1.5.0. Standard predefinito. Soglie ridotte fuori orario, isteresi, protezione inversione, gruppi dual e priorità VMC. Verificare le soglie prima di attivare."
