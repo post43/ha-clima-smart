@@ -66,14 +66,17 @@ class Thermal:
     def choice(self,now,season,value=None):
         slot=f"{season}_{int(now.weekday()>=5)}_{now.hour//2}"
         choices=self.data["choices"]
+        weekday=f"{season}_day{now.weekday()}_{now.hour//2}"
         if value is not None:
             today=now.date().isoformat()
-            samples=[pair for pair in choices.get(slot,[]) if pair[0]!=today]
-            choices[slot]=(samples+[[today,value]])[-7:]
+            for bucket in (weekday,slot):
+                samples=[pair for pair in choices.get(bucket,[]) if pair[0]!=today]
+                choices[bucket]=(samples+[[today,value]])[-7:]
             self.dirty=True
-        samples=[v for date,v in choices.get(slot,[]) if 0<=(now.date()-datetime.fromisoformat(date).date()).days<=56]
-        if len(samples)>=3 and samples.count(median(samples))>=max(3,len(samples)//2+1):
-            return int(median(samples))
+        for bucket in (weekday,slot):
+            samples=[v for date,v in choices.get(bucket,[]) if 0<=(now.date()-datetime.fromisoformat(date).date()).days<=56]
+            if len(samples)>=3 and samples.count(median(samples))>=max(3,len(samples)//2+1):
+                return int(median(samples))
         return None
 
     def passive(self,stamp,temp,outside,valid):
